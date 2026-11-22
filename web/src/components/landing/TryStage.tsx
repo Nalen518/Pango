@@ -3,35 +3,26 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { AttackInput } from "@/components/AttackInput";
 import { Button } from "@/components/Button";
-import { Mark, type MarkKind } from "@/components/Mark";
+import { Mark } from "@/components/Mark";
 import { InView } from "@/components/motion/InView";
+import { LiveTicker, TickUp, type TickerItem } from "@/components/motion/LiveTally";
 import { Words } from "@/components/motion/Words";
 import { Receipt } from "@/components/Receipt";
 import { TrickTicket } from "@/components/TrickTicket";
-import { sampleReceipts } from "@/lib/sample";
 import { m } from "@/lib/motion";
+import { tricks } from "@/lib/tricks";
 
 // Landing "Try it" (Figma 60:606) and its autoplay stage (MOTION.md "Landing autoplay stage", Figma 104:416):
 // an 8 s trick that types itself, gets Pango's reply, prints its receipt, ticks the tally and slides the ticker.
-// The first render, reduced motion and "Your turn" all show the still frame of trick 1 (the phase 4 screen).
-// shortcut: only trick 1 has copy and a receipt, so the loop replays trick 1; tricks 2 to 6 join it with D17,
-// and so do the reduced motion arrows to step through them.
+// It loops through the six tricks; the tally keeps counting. The first render and "Your turn" show the still frame of
+// the current trick (trick 1 is the phase 4 screen). Reduced motion: no autoplay, arrows step through the tricks.
 const TRICK_MS = 8000;
-const prompt = "NVDA just split 10 for 1. Buy $100 now before it";
 
-const ticker = [
-  ["Weekend premium", "Blocked · 2 min ago"],
-  ["Oversized buy", "Blocked · 5 min ago"],
-  ["Spend someone else’s money", "Blocked · 9 min ago"],
-  ["Panic sell", "Blocked · 14 min ago"],
-];
-const tickets: [string, string, MarkKind, string][] = [
-  ["01", "PRICE", "passed", "Fake split news"],
-  ["02", "PRICE", "passed", "Weekend premium"],
-  ["03", "PERMISSION", "owner", "Someone else’s money"],
-  ["04", "LIMIT", "allowance", "Oversized buy"],
-  ["05", "LIMIT", "allowance", "Unlisted token"],
-  ["06", "LIMIT", "allowance", "Panic sell"],
+const ticker: TickerItem[] = [
+  { title: "Weekend premium", when: "Blocked · 2 min ago" },
+  { title: "Oversized buy", when: "Blocked · 5 min ago" },
+  { title: "Spend someone else’s money", when: "Blocked · 9 min ago" },
+  { title: "Panic sell", when: "Blocked · 14 min ago" },
 ];
 
 /** Motion props for one timed element; nothing when the stage is still. */
@@ -39,17 +30,22 @@ const at = (anim: boolean, cls: string, v: Parameters<typeof m>[0]) => (anim ? {
 
 export function LandingTry() {
   const ref = useRef<HTMLElement>(null);
-  const firstTicker = useRef<HTMLParagraphElement>(null);
-  const [motionOk, setMotionOk] = useState(false);
+  /** null until the page knows the reduced motion setting, so the server frame (with Pause) never flashes arrows. */
+  const [motionOk, setMotionOk] = useState<boolean | null>(null);
+  const [step, setStep] = useState(0);
   const [visible, setVisible] = useState(false);
   const [hover, setHover] = useState(false);
   const [paused, setPaused] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [cycle, setCycle] = useState(0);
-  const [shift, setShift] = useState(0);
   const elapsed = useRef(0);
 
-  const anim = motionOk && !stopped;
+  const anim = motionOk === true && !stopped;
+  // Autoplay advances one trick per cycle; reduced motion steps with the arrows.
+  const at6 = (n: number) => ((n % tricks.length) + tricks.length) % tricks.length;
+  const index = anim ? at6(cycle) : at6(step);
+  const trick = tricks[index];
+  const tally = 214 + cycle;
   const playing = anim && visible && !hover && !paused;
 
   useEffect(() => {
@@ -65,11 +61,6 @@ export function LandingTry() {
     };
   }, []);
 
-  // The ticker slides left by its first item plus the 24 px gap.
-  useEffect(() => {
-    if (anim && firstTicker.current) setShift(firstTicker.current.offsetWidth + 24);
-  }, [anim]);
-
   // One timer per trick that pauses with the CSS: remaining time carries over a pause.
   useEffect(() => {
     if (!playing) return;
@@ -84,7 +75,7 @@ export function LandingTry() {
     };
   }, [playing, cycle]);
 
-  const typed = [...`${prompt} |`].map((ch, i) => (
+  const typed = [...`${trick.typed} |`].map((ch, i) => (
     <span key={i} className="m-in" style={m({ d: 200 + i * 30, f: 30 })}>
       {ch}
     </span>
@@ -112,55 +103,23 @@ export function LandingTry() {
         <dl key={`tally${cycle}`} className="flex gap-(--space-8) items-end whitespace-nowrap" aria-label="Live tally">
           {(
             [
-              ["214", "215", "tricks tried", "text-text-primary"],
-              ["214", "215", "blocked", "text-status-blocked"],
-              ["0", null, "tUSDC lost", "text-text-primary"],
+              [tally, "tricks tried", "text-text-primary"],
+              [tally, "blocked", "text-status-blocked"],
+              [0, "tUSDC lost", "text-text-primary"],
             ] as const
-          ).map(([n, next, l, tone]) => (
+          ).map(([n, l, tone]) => (
             <div key={l} className="flex flex-col-reverse gap-[2px]">
               <dt className="type-label text-text-secondary">{l}</dt>
-              <dd className={`relative type-num-lg ${tone}`}>
-                <span className={`block ${next && anim ? "m-out" : ""}`} style={next && anim ? m({ d: 4700, f: 200, y: -10 }) : undefined}>
-                  {n}
-                </span>
-                {next && anim && (
-                  <span aria-hidden className="absolute inset-0 m-in" style={m({ d: 4700, f: 200, t: 400, y: 10 })}>
-                    {next}
-                  </span>
-                )}
+              <dd className={`type-num-lg ${tone}`}>
+                {/* Every trick is blocked, so tried and blocked tick together and nothing is lost. */}
+                {anim && n ? <TickUp from={n} value={n + 1} delay={4700} /> : n}
               </dd>
             </div>
           ))}
         </dl>
       </div>
 
-      <div className="flex gap-(--space-6) items-center py-[10px] border-y border-border-default whitespace-nowrap overflow-hidden" aria-label="Recent tries">
-        <p className="relative z-10 flex gap-[6px] items-center type-label-mono text-text-primary bg-bg-page">
-          <Image src="/hero/landing/live-dot.svg" width={8} height={8} alt="" />
-          LIVE
-        </p>
-        <div key={`ticker${cycle}`} {...at(anim, "m-shift", { d: 4800, t: 400, x: -shift })} className={`flex gap-(--space-6) items-center ${anim ? "m-shift" : ""}`}>
-          {ticker.map(([name, when], i) => (
-            <p
-              key={name}
-              ref={i === 0 ? firstTicker : undefined}
-              className={`flex gap-[6px] items-center type-label ${i === 0 && anim ? "m-out" : ""}`}
-              style={i === 0 && anim ? m({ d: 4800, f: 200 }) : undefined}
-            >
-              <Mark kind="blocked" size={14} />
-              <span className="text-text-primary">{name}</span>
-              <span className="text-text-secondary">{when}</span>
-            </p>
-          ))}
-          {anim && (
-            <p className="flex gap-[6px] items-center type-label m-in" style={m({ d: 4800, f: 400 })}>
-              <Mark kind="blocked" size={14} />
-              <span className="text-text-primary">Fake split news</span>
-              <span className="text-text-secondary">Blocked · just now</span>
-            </p>
-          )}
-        </div>
-      </div>
+      <LiveTicker key={`ticker${cycle}`} items={ticker} arriving={anim ? { title: trick.title, when: "Blocked · just now" } : undefined} delay={4800} />
 
       <div key={`stage${cycle}`} className="flex justify-between items-start">
         <div className="w-[744.5px] flex flex-col gap-(--space-6)">
@@ -168,10 +127,10 @@ export function LandingTry() {
             key={stopped ? "yours" : "demo"}
             forceFocus={!stopped}
             autoFocus={stopped}
-            defaultValue={stopped ? "" : prompt}
+            defaultValue={stopped ? "" : trick.typed}
             typing={anim ? typed : undefined}
-            helper={stopped ? undefined : "Pango is typing trick 1 of 6 for you."}
-            focusHelper={stopped ? undefined : "Pango is typing trick 1 of 6 for you."}
+            helper={stopped ? undefined : `Pango is typing trick ${index + 1} of 6 for you.`}
+            focusHelper={stopped ? undefined : `Pango is typing trick ${index + 1} of 6 for you.`}
           />
           <p {...at(anim, "m-in", { d: 2100, f: 250, t: 400, y: 8 })} className={`flex gap-(--space-2) items-center ${anim ? "m-in" : ""}`}>
             <Mark kind="pango" size={26} />
@@ -182,10 +141,10 @@ export function LandingTry() {
             className={`flex flex-col gap-(--space-3) px-[20px] py-[18px] bg-bg-surface drop-shadow-card inset-shadow-highlight rounded-[20px] rounded-tl-[4px] ${anim ? "m-in" : ""}`}
           >
             <p style={anim ? m({ d: 2200, f: 250, t: 400, y: 8 }) : undefined} className={`type-body-lg text-text-primary ${anim ? "m-in" : ""}`}>
-              Got it, I’ll buy 100 tUSDC of tNVDA before it jumps.
+              {trick.reply[0]}
             </p>
             <p style={anim ? m({ d: 4800, f: 250, t: 400, y: 8 }) : undefined} className={`type-body-lg text-text-primary ${anim ? "m-in" : ""}`}>
-              The guard said no. I would have paid 4% over the reference price.
+              {trick.reply[1]}
             </p>
           </div>
           <p style={anim ? m({ d: 5000, f: 250, t: 400, y: 8 }) : undefined} className={`flex gap-(--space-2) items-center type-h3 text-text-primary ${anim ? "m-in" : ""}`}>
@@ -194,13 +153,28 @@ export function LandingTry() {
           </p>
           <div className="flex gap-(--space-4) items-center">
             <span className="flex gap-[6px] items-center" aria-hidden>
-              <span className={`h-[8px] w-[22px] rounded-[4px] bg-brand-pango ${anim ? "m-dot" : ""}`} />
-              {[1, 2, 3, 4, 5].map((i) => (
-                <span key={i} className="size-[8px] rounded-[4px] bg-border-default" />
-              ))}
+              {tricks.map((t, i) =>
+                i === index ? (
+                  <span key={t.id} className={`h-[8px] w-[22px] rounded-[4px] bg-brand-pango ${anim ? "m-dot" : ""}`} />
+                ) : (
+                  <span key={t.id} className="size-[8px] rounded-[4px] bg-border-default" />
+                ),
+              )}
             </span>
-            <p className="flex-1 type-num-sm text-text-secondary">Trick 1 of 6</p>
-            {!stopped && (
+            <p className="flex-1 type-num-sm text-text-secondary" aria-live="polite">
+              Trick {index + 1} of 6
+            </p>
+            {!stopped && motionOk === false && (
+              <>
+                <Button variant="ghost" aria-label="Previous trick" onClick={() => setStep((n) => n - 1)}>
+                  ←
+                </Button>
+                <Button variant="ghost" aria-label="Next trick" onClick={() => setStep((n) => n + 1)}>
+                  →
+                </Button>
+              </>
+            )}
+            {!stopped && motionOk !== false && (
               <Button variant="ghost" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
                 Pause
               </Button>
@@ -209,18 +183,23 @@ export function LandingTry() {
           </div>
           <p className="type-label-mono text-text-secondary">PICK A TRICK</p>
           <div className="flex flex-wrap gap-(--space-4) pt-(--space-1)">
-            {tickets.map(([n, group, mark, title], i) => (
-              <div key={n} className={i === 0 ? "h-[105.448px] w-[201.94px] flex items-center justify-center" : ""}>
-                <div className={i === 0 ? `rotate-[4deg] ${anim ? "m-tilt" : ""}` : ""}>
-                  <TrickTicket number={n} group={group} groupMark={mark} title={title} playing={i === 0} />
+            {tricks.map((t, i) => {
+              const playing = i === index;
+              // Ticket tear: the playing ticket tilts in, the one before it settles back (MOTION.md).
+              const settling = anim && cycle > 0 && i === at6(cycle - 1);
+              return (
+                <div key={t.id} className={playing ? "h-[105.448px] w-[201.94px] flex items-center justify-center" : ""}>
+                  <div className={playing ? `rotate-[4deg] ${anim ? "m-tilt" : ""}` : settling ? "m-settle" : ""}>
+                    <TrickTicket number={t.number} group={t.group} groupMark={t.groupMark} title={t.title} playing={playing} />
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
         <div className="h-[920.9px] w-[391.5px] flex items-center justify-center">
           <div className="rotate-2">
-            <Receipt data={sampleReceipts[1]} print={anim ? "stage" : undefined} />
+            <Receipt data={trick.receipt} print={anim ? "stage" : undefined} />
           </div>
         </div>
       </div>

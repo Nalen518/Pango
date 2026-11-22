@@ -211,6 +211,9 @@ body {
 @keyframes m-tilt {
   from { rotate: 0deg; translate: 0 6px; }
 }
+@keyframes m-settle {
+  from { rotate: 4deg; }
+}
 @keyframes m-dot {
   from { width: 8px; }
 }
@@ -236,10 +239,11 @@ body {
   .m-pose-out { animation: m-pose-out 350ms var(--ease-out) forwards; }
   /* Ticket tear: the playing ticket tilts to its 4° and lifts 6 px (Figma 104:476, 450 ms spring). */
   .m-tilt { animation: m-tilt 450ms var(--ease-spring) backwards; }
+  .m-settle { animation: m-settle var(--dur-enter) var(--ease-spring) backwards; }
   /* Try it progress dot grows 8 to 22 px over the 8 s trick. */
   .m-dot { animation: m-dot 8s linear backwards; }
   [data-inview]:not([data-play]) :is(.m-in, .m-out, .m-shift, .m-breathe),
-  [data-paused] :is(.m-in, .m-out, .m-shift, .m-breathe, .m-blink, .m-tilt, .m-dot) {
+  [data-paused] :is(.m-in, .m-out, .m-shift, .m-breathe, .m-blink, .m-tilt, .m-settle, .m-dot) {
     animation-play-state: paused;
   }
 }

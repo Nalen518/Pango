@@ -5,7 +5,8 @@ import { Mark, type MarkKind } from "@/components/Mark";
 import { Receipt } from "@/components/Receipt";
 import { SidePanel } from "@/components/SidePanel";
 import { TrickMenu } from "@/components/TrickMenu";
-import { sampleReceipts, samplePanels, sampleTrickGroups } from "@/lib/sample";
+import { sampleReceipts, samplePanels } from "@/lib/sample";
+import { sampleTrickGroups } from "@/lib/tricks";
 
 // The seven Console frames (Figma 54:606, 62:553 … 62:3046). Static until phase 5.
 export const consoleStates = ["idle", "running", "blocked", "executed", "rate-limited", "paused"] as const;

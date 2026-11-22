@@ -21,12 +21,27 @@ const checks: [MarkKind, string, string, number, number][] = [
 export function LandingHero() {
   return (
     <section className="relative h-[820px] overflow-hidden bg-bg-page" aria-label="Pango">
-      <div className="relative mx-auto h-full w-[1440px]">
-        <Image src={`${L}/sun.svg`} width={600} height={600} alt="" className="absolute left-[780px] top-[20px] max-w-none" />
-        <Image src={`${L}/mound.svg`} width={1300} height={520} alt="" className="absolute left-[560px] top-[600px] max-w-none" />
-        <Image src={`${L}/mound-back.svg`} width={900} height={360} alt="" className="absolute left-[-200px] top-[700px] max-w-none" />
+      {/* Full-bleed art (like hellonear): positions are Figma's, measured from the centred 1440 frame (50% - 720 px),
+          and the two mounds stretch to reach the screen edges on wider screens. At 1440 this is exactly Figma. */}
+      <Image src={`${L}/sun.svg`} width={600} height={600} alt="" className="absolute top-[20px] max-w-none" style={{ left: "calc(50% + 60px)" }} />
+      <Image
+        src={`${L}/mound.svg`}
+        width={1300}
+        height={520}
+        alt=""
+        className="absolute top-[600px] h-[520px] max-w-none"
+        style={{ left: "calc(50% - 160px)", width: "max(1300px, calc(50% + 160px))" }}
+      />
+      <Image
+        src={`${L}/mound-back.svg`}
+        width={900}
+        height={360}
+        alt=""
+        className="absolute top-[700px] h-[360px] max-w-none"
+        style={{ left: "min(calc(50% - 920px), 0px)", width: "calc(50% - 20px - min(calc(50% - 920px), 0px))" }}
+      />
 
-        <nav className={`absolute left-[80px] top-[24px] w-[1280px] flex items-center justify-between pl-(--space-6) pr-(--space-2) py-(--space-2) rounded-full ${glass}`} aria-label="Landing">
+      <nav className={`absolute left-[80px] right-[80px] top-[24px] z-10 flex items-center justify-between pl-(--space-6) pr-(--space-2) py-(--space-2) rounded-full ${glass}`} aria-label="Landing">
           <p className="flex gap-(--space-2) items-center type-wordmark text-text-primary">
             <Mark kind="pango" size={28} />
             Pango
@@ -44,6 +59,7 @@ export function LandingHero() {
           </p>
         </nav>
 
+      <div className="relative mx-auto h-full w-[1440px]">
         <div className="absolute left-[120px] top-[200px] w-[600px] flex flex-col gap-(--space-6) items-start">
           <span className="m-in" style={m({ d: 720, f: 300, y: 12 })}>
             <Chip kind="network" />
