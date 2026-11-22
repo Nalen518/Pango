@@ -15,3 +15,7 @@ __pycache__/
 out/
 cache/
 broadcast/*/31337/
+
+# local base-anvil deployment
+contracts/deployments/31337.json
+contracts/broadcast/*/31337/
