@@ -1,7 +1,8 @@
 import Image from "next/image";
 import { Fragment } from "react";
 import { Mark, type MarkKind } from "./Mark";
-import { Button } from "./Button";
+import Link from "next/link";
+import { Button, buttonLook } from "./Button";
 import { FadeOnChange } from "./motion/FadeOnChange";
 import { Replay } from "./motion/Replay";
 import { m } from "@/lib/motion";
@@ -143,7 +144,8 @@ const states: Record<OwnerFlowState, { trail?: number; title: string; perms?: Pe
 // shortcut: buttons are not wired yet (phase 5 adds the wallet calls), so no click handlers here.
 // Motion (MOTION.md "Permission grant", Figma 108:702): when a step changes the flow fades in (240 ms) and each
 // permission row whose status changed pops its mark from 0.6 (240 ms spring). Nothing moves on first load.
-export function OwnerFlow({ state }: { state: OwnerFlowState }) {
+/** cancelHref: where the ghost button ("Keep it", "Keep trading") goes; it closes the confirm dialogs. */
+export function OwnerFlow({ state, cancelHref }: { state: OwnerFlowState; cancelHref?: string }) {
   const s = states[state];
   return (
     <FadeOnChange on={state} className="flex flex-col gap-(--space-6) items-start w-[480px]">
@@ -206,11 +208,17 @@ export function OwnerFlow({ state }: { state: OwnerFlowState }) {
 
       {s.buttons.length > 0 && (
         <div className="flex gap-(--space-2) items-center">
-          {s.buttons.map(([label, variant, loading]) => (
-            <Button key={label} variant={variant} loading={loading} loadingLabel={label}>
-              {label}
-            </Button>
-          ))}
+          {s.buttons.map(([label, variant, loading]) =>
+            variant === "ghost" && cancelHref ? (
+              <Link key={label} href={cancelHref} scroll={false} className={buttonLook("ghost")}>
+                {label}
+              </Link>
+            ) : (
+              <Button key={label} variant={variant} loading={loading} loadingLabel={label}>
+                {label}
+              </Button>
+            ),
+          )}
         </div>
       )}
     </FadeOnChange>

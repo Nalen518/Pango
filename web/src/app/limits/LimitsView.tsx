@@ -1,5 +1,8 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
 import { AppShell, type Role } from "@/components/AppShell";
-import { Button } from "@/components/Button";
+import { Button, buttonLook } from "@/components/Button";
 import { Mark, type MarkKind } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
 import { PangoCapsule } from "@/components/PangoCapsule";
@@ -7,6 +10,7 @@ import { PlateMeter } from "@/components/PlateMeter";
 
 // Limits (Figma 77:3 Owner, 77:492 Visitor, 95:413 Form error). Values from SAMPLE-DATA.
 // shortcut: the fields are static text until phase 5 wires the form, the checks and the batched wallet call.
+// Discard already works: it drops the pending edits (and the error frame's bad values) back to the saved limits.
 export type LimitsState = "owner" | "visitor" | "error";
 
 type Field = {
@@ -95,9 +99,9 @@ const meters: [used: number, limit: number, label: string, cap: string][] = [
   [150, 300, "Pulled from the wallet", "ceiling"],
 ];
 
-function Row({ f, state }: { f: Field; state: LimitsState }) {
-  const error = state === "error" ? f.error : undefined;
-  const changed = state !== "visitor" && f.edit !== undefined;
+function Row({ f, state, discarded }: { f: Field; state: LimitsState; discarded: boolean }) {
+  const error = state === "error" && !discarded ? f.error : undefined;
+  const changed = state !== "visitor" && !discarded && f.edit !== undefined;
   const value = state === "visitor" ? f.value : (error?.[0] ?? (changed ? f.edit! : f.value));
   return (
     <div className="flex gap-(--space-8) items-center py-[14px] border-b border-border-default">
@@ -152,6 +156,7 @@ function GroupHead({ mark, title, intro }: { mark: MarkKind; title: string; intr
 
 export function LimitsView({ state }: { state: LimitsState }) {
   const role: Role = state === "visitor" ? "visitor" : "owner";
+  const [discarded, setDiscarded] = useState(false);
   return (
     <AppShell tab="limits" role={role} capsule={<PangoCapsule words="All clear" />}>
       <div className="flex flex-col gap-(--space-12) px-[120px] pt-(--space-12) pb-[72px]">
@@ -184,7 +189,7 @@ export function LimitsView({ state }: { state: LimitsState }) {
           <section key={g.title} className="flex flex-col" aria-label={g.title}>
             <GroupHead mark={g.mark} title={g.title} intro={g.intro} />
             {g.fields.map((f) => (
-              <Row key={f.label} f={f} state={state} />
+              <Row key={f.label} f={f} state={state} discarded={discarded} />
             ))}
           </section>
         ))}
@@ -196,21 +201,25 @@ export function LimitsView({ state }: { state: LimitsState }) {
             {role === "owner" && (
               <>
                 <Button variant="secondary">Change in wallet</Button>
-                <Button variant="ghost">Revoke</Button>
+                <Link href="/overview?confirm=revoke" className={buttonLook("ghost")}>
+                  Revoke
+                </Link>
               </>
             )}
           </div>
         </section>
       </div>
 
-      {role === "owner" && (
+      {role === "owner" && !discarded && (
         <div className="fixed left-[120px] bottom-[56px] flex gap-(--space-4) items-center px-(--space-6) py-[14px] rounded-full bg-bg-glass backdrop-blur-[6px] drop-shadow-glass" role="region" aria-label="Unsaved changes">
           <p className="type-body text-text-primary whitespace-nowrap">
             {state === "error"
               ? "Fix 2 limits before saving. Nothing was sent to your wallet."
               : "2 changes. Saving is a quick wallet confirmation, test gas only. Money does not move."}
           </p>
-          <Button variant="ghost">Discard</Button>
+          <Button variant="ghost" onClick={() => setDiscarded(true)}>
+            Discard
+          </Button>
           <Button disabled={state === "error"}>Save in wallet</Button>
         </div>
       )}

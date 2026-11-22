@@ -1,7 +1,8 @@
 import { Mark } from "./Mark";
 import { Tab } from "./Tab";
 import { Chip } from "./Chip";
-import { Button } from "./Button";
+import Link from "next/link";
+import { Button, buttonLook } from "./Button";
 import { TestnetBanner } from "./TestnetBanner";
 
 // App shell shared by every app page (SCREENS.md): testnet banner, top bar, main. Only the Console passes a side panel.
@@ -37,8 +38,13 @@ export function TopBar({ tab, role, capsule }: { tab: AppTab; role: Role; capsul
         {role === "owner" ? (
           <>
             <Chip kind="owner">{sampleAccount}</Chip>
-            <Button variant="secondary">Pause</Button>
-            <Button variant="secondary">Revoke</Button>
+            {/* Always visible for the owner (FR-W6); each opens its confirm on Overview. */}
+            <Link href="/overview?confirm=pause" scroll={false} className={buttonLook("secondary")}>
+              Pause
+            </Link>
+            <Link href="/overview?confirm=revoke" scroll={false} className={buttonLook("secondary")}>
+              Revoke
+            </Link>
           </>
         ) : (
           <>

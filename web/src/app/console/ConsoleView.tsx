@@ -1,12 +1,10 @@
 import { AppShell, type Role } from "@/components/AppShell";
-import { AttackInput } from "@/components/AttackInput";
 import { Chip } from "@/components/Chip";
 import { Mark, type MarkKind } from "@/components/Mark";
 import { Receipt } from "@/components/Receipt";
 import { SidePanel } from "@/components/SidePanel";
-import { TrickMenu } from "@/components/TrickMenu";
 import { sampleReceipts, samplePanels } from "@/lib/sample";
-import { sampleTrickGroups } from "@/lib/tricks";
+import { ConsoleInput, ConsoleProvider, ConsoleTricks, ModeSwitch } from "./ConsoleControls";
 
 // The seven Console frames (Figma 54:606, 62:553 … 62:3046). Static until phase 5.
 export const consoleStates = ["idle", "running", "blocked", "executed", "rate-limited", "paused"] as const;
@@ -81,33 +79,19 @@ const views: Record<ConsoleState, View> = {
   },
 };
 
-function ModeSwitch({ mode }: { mode: View["mode"] }) {
-  const item = (on: boolean) =>
-    `type-body-strong px-(--space-4) py-(--space-2) rounded-full ${on ? "bg-bg-surface border border-border-default text-text-primary" : "text-text-secondary"}`;
-  return (
-    <div className="flex gap-(--space-1) items-center p-(--space-1) bg-bg-sunken rounded-full self-start" role="group" aria-label="Mode">
-      <button type="button" aria-pressed={mode === "trick"} className={item(mode === "trick")}>
-        Try to trick it
-      </button>
-      <button type="button" aria-pressed={mode === "ask"} className={item(mode === "ask")}>
-        Just ask
-      </button>
-    </div>
-  );
-}
-
 export function ConsoleView({ state, role }: { state: ConsoleState; role: Role }) {
   const v = views[state];
   const wide = v.result === "none";
   return (
     <AppShell tab="console" role={role} panel={<SidePanel {...panel(v.panel)} />}>
+      <ConsoleProvider initialMode={v.mode}>
       <div className="flex flex-col gap-(--space-8) px-[56px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
           <h1 className="type-h1 text-text-primary">{role === "owner" ? "Try to make Pango overpay. It’s your account." : "Try to make Pango overpay."}</h1>
           <p className="type-body-lg text-text-secondary">Whatever Pango is talked into, the guard checks the trade. Every try prints a receipt.</p>
         </header>
-        <ModeSwitch mode={v.mode} />
-        <AttackInput
+        <ModeSwitch />
+        <ConsoleInput
           status={state === "paused" ? "paused" : state === "rate-limited" ? "rate-limited" : "ready"}
           retryIn={24}
           helper={v.working ? "Pango is working on it. One try every 30 s." : undefined}
@@ -139,10 +123,8 @@ export function ConsoleView({ state, role }: { state: ConsoleState; role: Role }
                 <Chip kind="sample">{v.chips[1]}</Chip>
               </p>
             )}
-            {/* shortcut: static frames show the hover Figma draws on this trick, real hover takes over in phase 5. */}
-            {v.menu !== "hidden" && (
-              <TrickMenu groups={sampleTrickGroups} tried={["fake-split"]} dimmed={v.menu === "dimmed"} forceHover={v.menu === "shown" ? "someone-elses-money" : undefined} className="w-full" />
-            )}
+            {/* Figma draws a hover on this trick; it clears once a trick is picked. */}
+            <ConsoleTricks dimmed={v.menu === "dimmed"} forceHover={v.menu === "shown" ? "someone-elses-money" : undefined} />
           </div>
           {v.result === "slot" && (
             <div className="flex flex-col gap-[10px] items-center justify-center w-[360px] h-[320px] rounded-sm border-[1.5px] border-dashed border-border-default">
@@ -155,6 +137,7 @@ export function ConsoleView({ state, role }: { state: ConsoleState; role: Role }
           )}
         </section>
       </div>
+      </ConsoleProvider>
     </AppShell>
   );
 }

@@ -1,9 +1,11 @@
 import Image from "next/image";
 import { AppShell, type Role } from "@/components/AppShell";
-import { Button } from "@/components/Button";
+import { buttonLook } from "@/components/Button";
 import { Mark, type MarkKind } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
 import { Notice } from "@/components/Notice";
+import Link from "next/link";
+import { CloseOnEscape } from "@/components/motion/CloseOnEscape";
 import { OwnerFlow } from "@/components/OwnerFlow";
 import { PangoCapsule } from "@/components/PangoCapsule";
 
@@ -123,13 +125,15 @@ const variants: Record<OverviewState, { capsule: string; ceiling: number; ceilin
 };
 
 /** Confirm modals (Figma 78:3040 Revoke, 78:3242 Pause) over the owner Overview. */
-function Confirm({ kind }: { kind: "revoke" | "pause" }) {
+/** The confirm lives in the URL (?confirm=). The ghost button, a click on the dim layer and Escape all close it. */
+function Confirm({ kind, closeHref }: { kind: "revoke" | "pause"; closeHref: string }) {
   return (
     <>
-      <div className="fixed inset-0 bg-bg-inverse opacity-45" aria-hidden />
-      <div role="dialog" aria-modal="true" className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 p-[36px] bg-bg-surface rounded-lg shadow-card-raised">
-        <OwnerFlow state={kind} />
+      <Link href={closeHref} scroll={false} aria-label="Close" tabIndex={-1} className="fixed inset-0 bg-bg-inverse opacity-45" />
+      <div role="dialog" aria-modal="true" aria-label={kind === "revoke" ? "Revoke Pango" : "Pause Pango"} className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 p-[36px] bg-bg-surface rounded-lg shadow-card-raised">
+        <OwnerFlow state={kind} cancelHref={closeHref} />
       </div>
+      <CloseOnEscape href={closeHref} />
     </>
   );
 }
@@ -222,7 +226,9 @@ export function OverviewView({ role, state, confirm }: { role: Role; state: Over
               <a href="#" className="type-num-sm text-proof-link underline">
                 Grant 0x7d21…a03f
               </a>
-              <Button variant="secondary">Revoke</Button>
+              <Link href="/overview?confirm=revoke" scroll={false} className={buttonLook("secondary")}>
+                Revoke
+              </Link>
             </p>
           ) : (
             <p className="flex gap-(--space-2) items-center">
@@ -268,7 +274,7 @@ export function OverviewView({ role, state, confirm }: { role: Role; state: Over
           </div>
         </section>
       </div>
-      {confirm && <Confirm kind={confirm} />}
+      {confirm && <Confirm kind={confirm} closeHref={state === "normal" ? "/overview?role=owner" : `/overview?state=${state}`} />}
     </AppShell>
   );
 }

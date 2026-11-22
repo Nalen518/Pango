@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { Mark, type MarkKind } from "@/components/Mark";
 import { Receipt } from "@/components/Receipt";
 import { sampleReceipts } from "@/lib/sample";
@@ -103,7 +104,7 @@ export default function ReceiptDetail() {
             ))}
             <div className="flex gap-(--space-3) items-center">
               <Button>Open on Basescan</Button>
-              <Button variant="secondary">Copy link to this receipt</Button>
+              <CopyLinkButton>Copy link to this receipt</CopyLinkButton>
             </div>
           </section>
         </div>
