@@ -73,9 +73,7 @@ export function LandingHero() {
           <p className="flex gap-(--space-3) items-center m-in" style={m({ d: 880, f: 300, y: 12 })}>
             <Link href="/console" className={buttonLook()}>
               Try to trick Pango
-            </Link>
-            <Button variant="secondary">Watch the 2 min demo</Button>
-          </p>
+            </Link>          </p>
           <div className="flex flex-col gap-(--space-2) m-in" style={m({ d: 960, f: 300, y: 12 })}>
             <p className="flex gap-(--space-2) items-center type-label text-text-secondary">
               <Mark kind="checked" size={16} />

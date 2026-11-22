@@ -189,7 +189,7 @@ export function LandingFooter() {
           </a>
         </p>
         <p className="w-[560px] text-right type-caption text-text-secondary">
-          Test network only. Not financial advice. Coinbase tokenized stocks are for eligible people outside the US.
+          Test network only. Not financial advice.
         </p>
         <p className="text-right type-caption text-text-secondary whitespace-nowrap">Chat text is kept 7 days and never linked to your wallet.</p>
       </div>
