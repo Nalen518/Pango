@@ -1,0 +1,8 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="150" height="100" viewBox="0 0 150 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Node tokens">
+<path id="Vector" d="M44 86C64.9868 86 82 68.9868 82 48C82 27.0132 64.9868 10 44 10C23.0132 10 6 27.0132 6 48C6 68.9868 23.0132 86 44 86Z" fill="#FFFDF8" stroke-width="3" stroke="#1C1914"/>
+<path id="Vector_2" d="M72 48C72 63.464 59.464 76 44 76C28.536 76 16 63.464 16 48C16 32.536 28.536 20 44 20C59.464 20 72 32.536 72 48Z" stroke-width="2" stroke="#D9A57E"/>
+<path id="Vector_3" d="M104 94C124.987 94 142 76.9868 142 56C142 35.0132 124.987 18 104 18C83.0132 18 66 35.0132 66 56C66 76.9868 83.0132 94 104 94Z" fill="#FFFDF8" stroke-width="3" stroke="#1C1914"/>
+<path id="Vector_4" d="M132 56C132 71.464 119.464 84 104 84C88.536 84 76 71.464 76 56C76 40.536 88.536 28 104 28C119.464 28 132 40.536 132 56Z" stroke-width="2" stroke="#D9A57E"/>
+</g>
+</svg>

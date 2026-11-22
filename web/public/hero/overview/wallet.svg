@@ -1,0 +1,8 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="330" height="230" viewBox="0 0 330 230" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Wallet">
+<path id="Vector" d="M20 50H300C313.333 50 320 56.6667 320 70V210C320 220 315 225 305 225H25C15 225 10 220 10 210V70C10 56.6667 13.3333 50 20 50Z" fill="#F0D2B0" stroke-width="4" stroke-linejoin="round" stroke="#1C1914"/>
+<path id="Vector_2" d="M30 50L70 12H260L300 50" fill="#EAE3D4" stroke-width="4" stroke-linejoin="round" stroke="#1C1914"/>
+<path id="Vector_3" d="M250 105H320V170H250C238 170 232 164 232 152V123C232 111 238 105 250 105Z" fill="#FFFDF8" stroke-width="4" stroke="#1C1914"/>
+<path id="Vector_4" d="M262 146C266.971 146 271 141.971 271 137C271 132.029 266.971 128 262 128C257.029 128 253 132.029 253 137C253 141.971 257.029 146 262 146Z" fill="#1C1914"/>
+</g>
+</svg>

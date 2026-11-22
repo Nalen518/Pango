@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="104" height="130" viewBox="0 0 104 130" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Node research">
+<path id="Vector" d="M8 4H72L96 28V124H8V4Z" fill="#FFFDF8" stroke-width="3" stroke-linejoin="round" stroke="#1C1914"/>
+<path id="Vector_2" d="M72 4V28H96" fill="#EAE3D4" stroke-width="3" stroke-linejoin="round" stroke="#1C1914"/>
+<g id="Vector_3">
+<path d="M24 50H80ZM24 66H80ZM24 82H64ZM24 98H72Z" fill="#1C1914"/>
+<path d="M24 50H80M24 66H80M24 82H64M24 98H72" stroke-width="3" stroke-linecap="round" stroke="#D9A57E"/>
+</g>
+</g>
+</svg>

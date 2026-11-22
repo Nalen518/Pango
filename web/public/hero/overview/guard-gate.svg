@@ -1,0 +1,11 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="200" height="250" viewBox="0 0 200 250" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Guard gate">
+<path id="Vector" d="M20 240V90C20 43.3333 46.6667 20 100 20C153.333 20 180 43.3333 180 90V240" stroke-width="5" stroke-linejoin="round" stroke="#1C1914"/>
+<path id="Vector_2" d="M45 240V95C45 61.6667 63.3333 45 100 45C136.667 45 155 61.6667 155 95V240" fill="#FFFDF8" stroke-width="4" stroke-linejoin="round" stroke="#1C1914"/>
+<g id="Vector_3">
+<path d="M72 240V70ZM100 240V48ZM128 240V70Z" fill="#1C1914"/>
+<path d="M72 240V70M100 240V48M128 240V70" stroke-width="4" stroke-linecap="round" stroke="#D9A57E"/>
+</g>
+<path id="Vector_4" d="M189 230H11C7.68629 230 5 232.686 5 236V240C5 243.314 7.68629 246 11 246H189C192.314 246 195 243.314 195 240V236C195 232.686 192.314 230 189 230Z" fill="#EAE3D4" stroke-width="4" stroke="#1C1914"/>
+</g>
+</svg>

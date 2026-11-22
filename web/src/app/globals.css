@@ -1,26 +1,250 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Pango tokens from Figma Base-Stock (variables, code syntax names kept exactly).
+   static: every token is emitted on :root, also those only read through var(). */
+@theme static {
+  /* Only Pango colours exist: no default palette to reach for. */
+  --color-*: initial;
+
+  /* Primitives seen in use (the rest stay hidden until a screen needs one) */
+  --paper-50: #fffdf8;
+  --ink-900: #1c1914;
+  --scale-300: #d9a57e;
+
+  /* Color: one job each */
+  --color-bg-page: #f5f1e8;
+  --color-bg-surface: #fffdf8;
+  --color-bg-sunken: #eae3d4;
+  --color-bg-glass: #fffdf8bf;
+  --color-bg-inverse: #1c1914;
+  --color-text-primary: #1c1914;
+  --color-text-secondary: #6b6458;
+  --color-text-on-ink: #fffdf8;
+  --color-border-default: #d8cfbc;
+  --color-border-strong: #1c1914;
+  --color-action-primary: #1c1914;
+  --color-action-primary-hover: #3d3830;
+  --color-brand-pango: #9a5b34;
+  --color-brand-pango-dark: #6e3e22;
+  --color-brand-pango-light: #d9a57e;
+  --color-brand-skin: #f0d2b0;
+  --color-brand-blush: #e8907a;
+  --color-status-moved: #1e7a4a;
+  --color-status-moved-text: #1c7044;
+  --color-status-moved-bg: #e1f0e6;
+  --color-status-blocked: #b8342a;
+  --color-status-blocked-bg: #f7e1de;
+  --color-status-waiting: #b7791f;
+  --color-status-waiting-text: #8a5a12;
+  --color-status-waiting-bg: #f6ebd6;
+  --color-proof-link: #0052ff;
+  --color-proof-bg: #e0e9ff;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radius and outline */
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 28px;
+  --radius-full: 999px;
+  --border-width: 1px;
+
+  /* Effects: Shadow/Card, Shadow/Card Raised (Effect/Glass is a utility below) */
+  --shadow-card: inset 0 1px 0 0 #ffffffe5, 0 24px 60px -28px #1616144d;
+  --shadow-card-raised: inset 0 1px 0 0 #ffffffe5, 0 28px 64px -24px #1616146b;
+  /* Shadow/Card as Figma exports it for paper shapes (receipt, tag): filter drop shadow plus the white top highlight */
+  --drop-shadow-card: 0 24px 30px #1616144d;
+  --drop-shadow-card-raised: 0 28px 32px #1616146b;
+  /* Effect/Glass drop shadow as Figma exports it for the floating save bar */
+  --drop-shadow-glass: 0 24px 30px #16161459;
+  --inset-shadow-highlight: inset 0 1px 0 0 #ffffffe5;
+
+  /* Motion (MOTION.md tokens) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-in-out: ease-in-out;
+  --dur-press: 160ms;
+  --dur-hover: 320ms;
+  --dur-stamp: 450ms;
+  --dur-enter: 600ms;
+  --dur-pose: 700ms;
+  --dur-idle: 6s;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-bricolage);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Landing: 120 px gutters at 1440, content stays a centred 1200 on wider screens. */
+@utility page-gutter {
+  padding-inline: max(120px, calc(50% - 600px));
+}
+@utility effect-glass {
+  background-color: var(--color-bg-glass);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px #ffffff99, 0 24px 60px -28px #16161459;
+}
+
+/* The 17 Figma text styles. Bricolage uses automatic optical sizing: Figma code shows "opsz" 14 but renders auto (measured on 4:6). */
+@utility type-display {
+  font: 700 56px/60px var(--font-heading);
+  letter-spacing: -1.5px;
+}
+@utility type-h1 {
+  font: 700 40px/44px var(--font-heading);
+  letter-spacing: -1px;
+}
+@utility type-h2 {
+  font: 600 28px/34px var(--font-heading);
+  letter-spacing: -0.5px;
+}
+@utility type-h3 {
+  font: 600 20px/26px var(--font-heading);
+  letter-spacing: 0;
+}
+@utility type-wordmark {
+  font: 800 20px/26px var(--font-heading);
+  letter-spacing: 0;
+}
+@utility type-stamp-lg {
+  font: 800 40px/44px var(--font-heading);
+  letter-spacing: 2px;
+}
+@utility type-stamp {
+  font: 800 28px/34px var(--font-heading);
+  letter-spacing: 2px;
+}
+@utility type-body-lg {
+  font: 400 17px/26px var(--font-sans);
+  letter-spacing: 0;
+}
+@utility type-body {
+  font: 400 15px/22px var(--font-sans);
+  letter-spacing: 0;
+}
+@utility type-body-strong {
+  font: 600 15px/22px var(--font-sans);
+  letter-spacing: 0;
+}
+@utility type-label {
+  font: 500 13px/18px var(--font-sans);
+  letter-spacing: 0;
+}
+@utility type-caption {
+  font: 500 12px/16px var(--font-sans);
+  letter-spacing: 0.2px;
+}
+@utility type-label-mono {
+  font: 700 13px/18px var(--font-mono);
+  letter-spacing: 1px;
+}
+@utility type-num-display {
+  font: 500 56px/60px var(--font-mono);
+  letter-spacing: -1px;
+}
+@utility type-num-lg {
+  font: 500 28px/32px var(--font-mono);
+  letter-spacing: -0.5px;
+}
+@utility type-num {
+  font: 400 15px/22px var(--font-mono);
+  letter-spacing: 0;
+}
+@utility type-num-sm {
+  font: 400 13px/18px var(--font-mono);
+  letter-spacing: 0;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+}
+
+/* ---------- Motion (MOTION.md, timings from the Figma Motion page) ----------
+   Hidden start states come only from animations with fill "backwards", so reduced motion, no JS and
+   `animation: none` all show the finished frame. Every animation lives inside the no-preference query:
+   prefers-reduced-motion gets the static frame, except where a row names its own reduced version.
+   .m-in   one-shot entrance: fade over --mf, move/scale from (--mx, --my, --ms) over --mt, after --md.
+   .m-out  one-shot exit to (--mx, --my) and transparent, held after it ends.
+   [data-inview] holds its .m-* children until it gets [data-play] (InView); [data-paused] holds them too. */
+@keyframes m-fade {
+  from { opacity: 0; }
+}
+@keyframes m-move {
+  from { translate: var(--mx, 0) var(--my, 0); scale: var(--ms, 1); }
+}
+@keyframes m-out {
+  to { opacity: 0; translate: var(--mx, 0) var(--my, 0); }
+}
+@keyframes m-shift {
+  to { translate: var(--mx, 0) 0; }
+}
+@keyframes m-breathe {
+  50% { translate: 0 -6px; scale: 1.02; rotate: -0.6deg; }
+}
+@keyframes m-tape {
+  to { translate: calc(-100% / 6) 0; }
+}
+@keyframes m-squash {
+  25%, 75% { scale: 1.04 0.96; }
+}
+@keyframes m-grow {
+  from { scale: 0.005 1; }
+}
+@keyframes m-blink {
+  50% { opacity: 0; }
+}
+@keyframes m-pose-out {
+  71% { scale: 1.06 0.94; opacity: 1; }
+  to { scale: 1.06 0.94; opacity: 0; }
+}
+@keyframes m-tilt {
+  from { rotate: 0deg; translate: 0 6px; }
+}
+@keyframes m-dot {
+  from { width: 8px; }
+}
+@keyframes m-fade-out {
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  .m-in {
+    animation:
+      m-fade var(--mf, 160ms) var(--ease-out) var(--md, 0ms) backwards,
+      m-move var(--mt, var(--mf, 160ms)) var(--me, var(--ease-out)) var(--md, 0ms) backwards;
+  }
+  .m-out { animation: m-out var(--mf, 200ms) var(--ease-out) var(--md, 0ms) forwards; }
+  .m-shift { animation: m-shift var(--mt, 400ms) var(--ease-out) var(--md, 0ms) forwards; }
+  .m-breathe { animation: m-breathe var(--dur-idle) var(--ease-in-out) var(--md, 0ms) infinite; }
+  .m-tape { animation: m-tape 24s linear infinite; }
+  .m-squash { animation: m-squash 2.4s var(--ease-in-out) infinite; }
+  .m-grow { transform-origin: left; animation: m-grow 2.4s var(--ease-out) infinite; }
+  .m-blink { animation: m-blink 1s steps(1) infinite; }
+  /* Pose change: the old pose squashes 1.06 by 0.94 (250 ms) and fades (100 ms); the new one springs in from 0.8. */
+  .m-pose-out { animation: m-pose-out 350ms var(--ease-out) forwards; }
+  /* Ticket tear: the playing ticket tilts to its 4° and lifts 6 px (Figma 104:476, 450 ms spring). */
+  .m-tilt { animation: m-tilt 450ms var(--ease-spring) backwards; }
+  /* Try it progress dot grows 8 to 22 px over the 8 s trick. */
+  .m-dot { animation: m-dot 8s linear backwards; }
+  [data-inview]:not([data-play]) :is(.m-in, .m-out, .m-shift, .m-breathe),
+  [data-paused] :is(.m-in, .m-out, .m-shift, .m-breathe, .m-blink, .m-tilt, .m-dot) {
+    animation-play-state: paused;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Pose change keeps a 150 ms crossfade (MOTION.md); everything else is the static frame. */
+  .m-pose-out { animation: m-fade-out 150ms linear forwards; }
+  .m-pose-in { animation: m-fade 150ms linear backwards; }
 }
