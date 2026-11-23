@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Makes a testnet key and saves it to the repo's .env (git-ignored). Prints ONLY the public address, never the key.
-#   bash script/new-wallet.sh AGENT_PRIVATE_KEY      (or DEPLOYER_PRIVATE_KEY)
+#   bash script/new-wallet.sh AGENT_PRIVATE_KEY      (or DEPLOYER_PRIVATE_KEY, OPERATOR_PRIVATE_KEY)
 # Refuses to overwrite a key that is already set. Testnet keys only: never reuse a key that holds real funds.
 set -euo pipefail
 NAME="${1:-}"
-case "$NAME" in AGENT_PRIVATE_KEY | DEPLOYER_PRIVATE_KEY) ;; *) echo "usage: new-wallet.sh AGENT_PRIVATE_KEY|DEPLOYER_PRIVATE_KEY"; exit 1 ;; esac
+case "$NAME" in AGENT_PRIVATE_KEY | DEPLOYER_PRIVATE_KEY | OPERATOR_PRIVATE_KEY) ;; *) echo "usage: new-wallet.sh AGENT_PRIVATE_KEY|DEPLOYER_PRIVATE_KEY|OPERATOR_PRIVATE_KEY"; exit 1 ;; esac
 export PATH="$HOME/.foundry/bin:$PATH"
 ENV_FILE="$(cd "$(dirname "$0")/../.." && pwd)/.env"
 touch "$ENV_FILE"

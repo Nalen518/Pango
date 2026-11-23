@@ -1,7 +1,6 @@
 """Chain access: connection with the chain-id guard, contracts, reads, and the deployer-key scenario levers."""
 
 import json
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from .config import ALLOWED_CHAINS, Settings, load_deployment
 from .decoder import GUARD_ABI
 
 ABI_DIR = Path(__file__).parent / "abi"
-ZERO = "0x" + "00" * 20
 UINT48_MAX = 2**48 - 1
 
 # Only what the agent reads from a B20 stock (API-CONTRACT 6.1).
@@ -39,10 +37,23 @@ B20_ABI = json.loads(
         ]
     )
 )
-ERC20_ABI = [
-    {"type": "function", "name": "balanceOf", "stateMutability": "view", "inputs": [{"type": "address"}], "outputs": [{"type": "uint256"}]},
-    {"type": "function", "name": "decimals", "stateMutability": "view", "inputs": [], "outputs": [{"type": "uint8"}]},
+_TUPLE = "(address,address,address,uint160,uint48,uint48,uint48,uint256,bytes)"
+_PERM = {"type": "tuple", "components": [{"type": t, "name": n} for t, n in [
+    ("address", "account"), ("address", "spender"), ("address", "token"), ("uint160", "allowance"), ("uint48", "period"),
+    ("uint48", "start"), ("uint48", "end"), ("uint256", "salt"), ("bytes", "extraData")]]}
+# The two SpendPermissionManager calls the agent makes itself (API-CONTRACT 6.5); `spend` is the guard's job.
+SPM_ABI = [
+    {"type": "function", "name": "isValid", "stateMutability": "view", "inputs": [{**_PERM, "name": "p"}], "outputs": [{"type": "bool"}]},
+    {"type": "function", "name": "approveWithSignature", "stateMutability": "nonpayable",
+     "inputs": [{**_PERM, "name": "p"}, {"type": "bytes", "name": "signature"}], "outputs": [{"type": "bool"}]},
 ]
+
+
+def perm_tuple(d: dict) -> tuple:
+    """A SpendPermission as the app posts it (JSON) -> the ABI tuple, with checksummed addresses and integer amounts."""
+    cs = Web3.to_checksum_address
+    return (cs(d["account"]), cs(d["spender"]), cs(d["token"]), int(d["allowance"]), int(d["period"]), int(d["start"]),
+            int(d["end"]), int(d["salt"]), bytes.fromhex(str(d.get("extraData") or "0x")[2:]))
 
 
 class ChainGuardError(RuntimeError):
@@ -78,6 +89,7 @@ class Chain:
         self.swap = self.w3.eth.contract(address=cs(self.dep["swap"]), abi=json.loads((ABI_DIR / "StockSwap.json").read_text()))
         self.usdc = self.w3.eth.contract(address=cs(self.dep["tUSDC"]), abi=json.loads((ABI_DIR / "TUSDC.json").read_text()))
         self.spm = cs(self.dep["spendPermissionManager"])
+        self.spm_contract = self.w3.eth.contract(address=self.spm, abi=SPM_ABI)
         self.agent = self.w3.eth.account.from_key(s.agent_private_key) if s.agent_private_key else None
         self.agent_address = self.agent.address if self.agent else (cs(s.agent_address) if s.agent_address else None)
         self.owner = cs(s.owner_address) if s.owner_address else None
@@ -140,15 +152,15 @@ class Chain:
         return (Web3.to_checksum_address(account), self.guard.address, Web3.to_checksum_address(token),
                 allowance, 86400, 0, UINT48_MAX, 0, b"")
 
-    # ---- deployer-key scenario levers (SRD section 7); only available when DEPLOYER_PRIVATE_KEY is set ----
+    # ---- operator-key scenario levers (SRD section 7); only available when OPERATOR_PRIVATE_KEY is set ----
     @property
     def levers_available(self) -> bool:
-        return bool(self.s.deployer_private_key)
+        return bool(self.s.operator_private_key)
 
     def lever(self, fn) -> str:
-        """Send one deployer-signed transaction (feed / StockSwap / token lever) and wait for it."""
+        """Send one operator-signed transaction (feed / StockSwap / token lever) and wait for it."""
         assert_testnet(self.w3, self.s.chain_id_expected)
-        acct = self.w3.eth.account.from_key(self.s.deployer_private_key)
+        acct = self.w3.eth.account.from_key(self.s.operator_private_key)
         tx = fn.build_transaction({"from": acct.address, "nonce": self.w3.eth.get_transaction_count(acct.address, "pending"),
                                    "chainId": self.chain_id})
         h = self.w3.eth.send_raw_transaction(acct.sign_transaction(tx).raw_transaction)
@@ -163,6 +175,3 @@ class Chain:
         if answer8 is None:
             answer8 = feed.functions.latestRoundData().call()[1]
         self.lever(feed.functions.setAnswerAt(answer8, self.now() - age_secs))
-
-    def now_s(self) -> float:
-        return time.time()

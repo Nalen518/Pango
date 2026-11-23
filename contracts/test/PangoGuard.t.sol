@@ -10,6 +10,8 @@ import {PangoGuard} from "../src/PangoGuard.sol";
 import {ISpendPermissionManager} from "../src/interfaces/ISpendPermissionManager.sol";
 import {MockAggregatorV3} from "../src/testnet/MockAggregatorV3.sol";
 import {HostileRouter} from "./mocks/HostileRouter.sol";
+import {Feed18} from "./mocks/Feed18.sol";
+import {LocalSpendPermissionManager} from "../src/testnet/LocalSpendPermissionManager.sol";
 import {PangoGuardBase} from "./PangoGuardBase.t.sol";
 
 contract PangoGuardTest is PangoGuardBase {
@@ -523,6 +525,30 @@ contract PangoGuardTest is PangoGuardBase {
         vm.expectRevert(abi.encodeWithSelector(PangoGuard.InvalidBounds.selector, uint16(10001), uint16(25)));
         guard.configureStock(address(nvda), c);
         vm.stopPrank();
+    }
+
+    /// A feed that is not 8 decimals would scale every price by 1e10 wrongly: refused when the stock is configured.
+    function test_InvalidFeed_wrongDecimals() public {
+        Feed18 bad = new Feed18();
+        vm.prank(rina);
+        vm.expectRevert(abi.encodeWithSelector(PangoGuard.InvalidFeed.selector, address(bad)));
+        guard.configureStock(address(nvda), _cfg(address(bad)));
+        assertEq(guard.stockConfig(rina, address(nvda)).feed, address(nvdaFeed), "the old config is untouched");
+    }
+
+    /// The local manager's signed path (what the agent uses before the first trade): a valid owner signature approves,
+    /// anyone else's does not. The real manager's EIP-712 / ERC-1271 path is Coinbase's own code.
+    function test_localManager_approveWithSignature() public {
+        (address signer, uint256 pk) = makeAddrAndKey("signer");
+        ISpendPermissionManager.SpendPermission memory p = _perm(signer, address(usdc), 100e6);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, spm.hashOf(p));
+        assertFalse(spm.isValid(p));
+        (, uint256 otherPk) = makeAddrAndKey("other");
+        (uint8 v2, bytes32 r2, bytes32 s2) = vm.sign(otherPk, spm.hashOf(p));
+        vm.expectRevert(LocalSpendPermissionManager.InvalidSignature.selector);
+        spm.approveWithSignature(p, abi.encodePacked(r2, s2, v2));
+        assertTrue(spm.approveWithSignature(p, abi.encodePacked(r, s, v)));
+        assertTrue(spm.isValid(p));
     }
 
     function test_uint160Overflow_revertsNotTruncates() public {

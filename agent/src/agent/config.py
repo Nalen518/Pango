@@ -2,7 +2,7 @@
 
 import json
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -22,7 +22,7 @@ class Settings:
     chain_id_expected: int | None
     agent_private_key: str | None
     agent_address: str | None
-    deployer_private_key: str | None  # only the scenario levers use it (SetPremium, SetWeekend...)
+    operator_private_key: str | None  # the scenario levers only (SetPremium, SetWeekend...); the ONLY extra key a hosted agent needs
     owner_address: str
     admin_token: str | None
     database_url: str
@@ -31,7 +31,6 @@ class Settings:
     builder_code: str | None
     proof_mode: bool
     deployments_file: Path | None
-    extra: dict = field(default_factory=dict)
 
 
 def load() -> Settings:
@@ -42,7 +41,8 @@ def load() -> Settings:
         chain_id_expected=int(env("CHAIN_ID")) if env("CHAIN_ID") else None,
         agent_private_key=env("AGENT_PRIVATE_KEY") or None,
         agent_address=env("AGENT_ADDRESS") or None,
-        deployer_private_key=env("DEPLOYER_PRIVATE_KEY") or None,
+        # OPERATOR_PRIVATE_KEY on a server; DEPLOYER_PRIVATE_KEY only as a local fallback (it is also the guard admin)
+        operator_private_key=env("OPERATOR_PRIVATE_KEY") or env("DEPLOYER_PRIVATE_KEY") or None,
         owner_address=env("OWNER_ADDRESS", ""),
         admin_token=env("ADMIN_TOKEN") or None,
         database_url=env("DATABASE_URL", "sqlite:///./pango.db"),

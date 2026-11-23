@@ -2,6 +2,7 @@
 pragma solidity ^0.8.30;
 
 import {Script} from "forge-std/Script.sol";
+import {VmSafe} from "forge-std/Vm.sol";
 import {StdPrecompiles} from "base-std/StdPrecompiles.sol";
 import {IB20Asset} from "base-std/interfaces/IB20Asset.sol";
 import {PangoGuard} from "../src/PangoGuard.sol";
@@ -51,7 +52,15 @@ abstract contract PangoScript is Script {
         d.spm = vm.parseJsonAddress(j, ".spendPermissionManager");
     }
 
+    /// The key that moves the demo levers (feeds, StockSwap, test stocks). On a hosted agent this is the ONLY key that
+    /// should be on the server: it can change prices but not the guard's router. Falls back to the deployer key.
+    function _operatorKey() internal view returns (uint256) {
+        return vm.envExists("OPERATOR_PRIVATE_KEY") ? vm.envUint("OPERATOR_PRIVATE_KEY") : vm.envUint("DEPLOYER_PRIVATE_KEY");
+    }
+
     function _save(Deployment memory d) internal {
+        // a dry run (no --broadcast) must not overwrite the address book with contracts that were never deployed
+        if (!vm.isContext(VmSafe.ForgeContext.ScriptBroadcast) && !vm.isContext(VmSafe.ForgeContext.ScriptResume)) return;
         string memory k = "deployment";
         vm.serializeAddress(k, "tUSDC", address(d.usdc));
         vm.serializeAddress(k, "tNVDA", address(d.nvda));

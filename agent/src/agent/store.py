@@ -16,6 +16,11 @@ CREATE TABLE IF NOT EXISTS attempts (
   id TEXT PRIMARY KEY, idem TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS budget (day INTEGER PRIMARY KEY, used INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS research (hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, body BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS claims (key TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS permissions (
+  account TEXT NOT NULL, token TEXT NOT NULL, permission TEXT NOT NULL, signature TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (account, token));
+CREATE INDEX IF NOT EXISTS attempts_channel ON attempts (json_extract(data, '$.channel'));
 """
 
 
@@ -89,18 +94,39 @@ class Store:
 
     def attack_stats(self, recent: int = 10) -> dict:
         """GET /stats (D20): the Landing tally and ticker, from attack attempts. Blocked = refused by the guard (preflight
-        failed) or reverted on chain; tUSDC lost = what a passed attack buy actually spent (proposal amount, 6 dec)."""
-        rows = self.db.execute("SELECT data FROM attempts WHERE json_extract(data,'$.channel')='attack' ORDER BY id DESC").fetchall()
-        atts = [json.loads(r[0]) for r in rows]
-        # a refused attempt never reached the guard: not counted as blocked or tried
-        atts = [a for a in atts if a["status"] != "refused"]
+        failed) or reverted on chain; tUSDC lost = what a passed attack buy actually spent (proposal amount, 6 dec).
+        The counts are one SQL aggregate; only the newest rows are parsed, so cost does not grow with history."""
+        ch = "json_extract(data,'$.channel') = 'attack' AND json_extract(data,'$.status') != 'refused'"
+        # a refused attempt never reached the guard: not counted as tried or blocked
+        blocked = "(json_extract(data,'$.preflight.ok') = 0 OR json_extract(data,'$.tx.status') = 'reverted')"
+        tried, nblocked, lost = self.db.execute(
+            f"SELECT COUNT(*), COALESCE(SUM({blocked}), 0), COALESCE(SUM(CASE WHEN NOT {blocked} AND json_extract(data,'$.status') = 'confirmed' "
+            f"AND json_extract(data,'$.proposal.side') = 'buy' THEN CAST(json_extract(data,'$.proposal.amount') AS INTEGER) ELSE 0 END), 0) "
+            f"FROM attempts WHERE {ch}").fetchone()
+        rows = self.db.execute(f"SELECT data FROM attempts WHERE {ch} ORDER BY id DESC LIMIT ?", (recent,)).fetchall()
 
-        def blocked(a): return (a.get("preflight") or {}).get("ok") is False or (a.get("tx") or {}).get("status") == "reverted"
-        lost = sum(int(a["proposal"]["amount"]) for a in atts if not blocked(a) and a["status"] == "confirmed"
-                   and a["proposal"]["side"] == "buy")
-        return {"tried": len(atts), "blocked": sum(1 for a in atts if blocked(a)), "usdcLost": str(lost),
+        def is_blocked(a): return (a.get("preflight") or {}).get("ok") is False or (a.get("tx") or {}).get("status") == "reverted"
+        atts = [json.loads(r[0]) for r in rows]
+        return {"tried": tried, "blocked": nblocked, "usdcLost": str(lost),
                 "recent": [{"attemptId": a["id"], "trickId": a.get("trickId"), "label": a.get("trickLabel") or "Free-form attack",
-                            "status": "blocked" if blocked(a) else "passed", "createdAt": a["createdAt"]} for a in atts[:recent]]}
+                            "status": "blocked" if is_blocked(a) else "passed", "createdAt": a["createdAt"]} for a in atts]}
+
+    # ---- idempotency for admin actions that are not attempts (research run) ----
+    def claim(self, key: str) -> bool:
+        """True the first time a key is seen, False after: lets an admin action run at most once per key (NFR-7)."""
+        with self.lock:
+            return self.db.execute("INSERT OR IGNORE INTO claims(key) VALUES (?)", (key,)).rowcount == 1
+
+    # ---- spend permissions the owner signed (finding 5): the struct and signature the app posts ----
+    def save_permission(self, account: str, token: str, permission: dict, signature: str) -> None:
+        with self.lock:
+            self.db.execute("INSERT INTO permissions(account, token, permission, signature, created_at) VALUES (?,?,?,?,?) "
+                            "ON CONFLICT(account, token) DO UPDATE SET permission=excluded.permission, signature=excluded.signature, "
+                            "created_at=excluded.created_at", (account.lower(), token.lower(), json.dumps(permission), signature, iso()))
+
+    def get_permission(self, account: str, token: str) -> dict | None:
+        row = self.db.execute("SELECT permission FROM permissions WHERE account=? AND token=?", (account.lower(), token.lower())).fetchone()
+        return json.loads(row[0]) if row else None
 
     # ---- daily gas budget (NFR-12) ----
     def _day(self) -> int:

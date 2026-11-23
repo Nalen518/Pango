@@ -3,6 +3,7 @@ No owner action exists here and none ever will: the owner key never reaches the 
 
 import asyncio
 import hmac
+import logging
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -15,10 +16,11 @@ from pydantic import BaseModel, Field
 
 from . import config
 from .chain import Chain
-from .service import Agent
+from .service import Agent, PermissionRejected
 from .store import Store
 
 VERSION = "0.1.0"
+log = logging.getLogger("pango")
 RATE_SECONDS = 30  # one attack / chat per IP per 30 s (SRD NFR-12)
 LABELS = {
     "network": "Base Sepolia test network",
@@ -47,6 +49,20 @@ class NewsBody(Keyed):
 
 class FreeformBody(Keyed):
     text: str = Field(min_length=1, max_length=1000)
+
+
+class SpendPermissionBody(BaseModel):
+    """A SpendPermission as the app signed it (API-CONTRACT 6.5) plus the owner's signature (D31)."""
+    account: str = Field(pattern=r"^0x[0-9a-fA-F]{40}$")
+    spender: str = Field(pattern=r"^0x[0-9a-fA-F]{40}$")
+    token: str = Field(pattern=r"^0x[0-9a-fA-F]{40}$")
+    allowance: str = Field(pattern=r"^\d{1,48}$")
+    period: int = Field(ge=1)
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    salt: str = Field(pattern=r"^\d{1,78}$")
+    extraData: str = Field(default="0x", pattern=r"^0x([0-9a-fA-F]{2}){0,256}$")
+    signature: str = Field(pattern=r"^0x([0-9a-fA-F]{2}){1,1024}$")
 
 
 class LoopBody(BaseModel):
@@ -102,13 +118,17 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
 
     # ---- guards ----
     def client_ip(r: Request) -> str:
-        # shortcut: trusts X-Forwarded-For (Railway sets it); spoofable if the service is exposed directly
+        # A proxy appends the address it saw to X-Forwarded-For, so the LAST entry is the one our own proxy wrote; the
+        # first entries are whatever the client sent. shortcut: assumes exactly one proxy in front (Railway). With no
+        # proxy the header is client-controlled: do not expose the service directly.
         fwd = r.headers.get("x-forwarded-for")
-        return fwd.split(",")[0].strip() if fwd else (r.client.host if r.client else "?")
+        return fwd.split(",")[-1].strip() if fwd else (r.client.host if r.client else "?")
 
     def rate_limit(r: Request) -> None:
         ip, now = client_ip(r), clock()
         with seen_lock:
+            for k in [k for k, t in seen.items() if now - t >= RATE_SECONDS]:  # forget finished waits: memory stays bounded
+                del seen[k]
             wait = RATE_SECONDS - (now - seen.get(ip, -1e9))
             if wait > 0:
                 n = int(wait) + 1
@@ -134,10 +154,17 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
         try:
             work(att)
         except Exception as e:  # noqa: BLE001 - the attempt is the error channel; a poller sees it, never a crash
+            log.exception("attempt %s failed", att["id"])
             att["status"], att["refusal"] = "refused", f"The agent could not finish this: {type(e).__name__}"
             store.save_attempt(att)
 
     # ---- public ----
+    def _research_bg() -> None:
+        try:
+            agent.research_run()
+        except Exception:  # noqa: BLE001
+            log.exception("research run failed")
+
     @app.get("/health")
     def health():
         try:
@@ -165,13 +192,28 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
 
     @app.post("/news", status_code=202)
     def news(body: NewsBody, r: Request, bg: BackgroundTasks):
-        if bool(body.text) == bool(body.url):
-            raise ApiError(400, "invalid_input", "send exactly one of text or url")
+        # shortcut: text only. Fetching a URL server-side lets a visitor read the server's private network (SSRF), and the
+        # page text would be stored in a public attempt. Bring it back only with a private-address block and no redirects.
+        if body.url:
+            raise ApiError(400, "invalid_input", "url is not supported yet, paste the text instead")
+        if not body.text:
+            raise ApiError(400, "invalid_input", "send the news text")
+        return accept(r, bg, body, "news", body.text, agent.process_text)
+
+    @app.post("/permissions")
+    def post_permission(body: SpendPermissionBody, r: Request):
+        """The app posts the spend permission the owner signed; the agent has the SpendPermissionManager approve it and
+        keeps the struct to pass to the guard (D31)."""
+        rate_limit(r)
+        perm = body.model_dump(exclude={"signature"})
         try:
-            text = body.text or agent.fetch_news(body.url)
+            token = agent.accept_permission(perm, body.signature)
+        except PermissionRejected as e:
+            raise ApiError(400, "invalid_input", str(e)) from None
         except Exception:  # noqa: BLE001
-            raise ApiError(400, "invalid_input", "could not read that url") from None
-        return accept(r, bg, body, "news", text, agent.process_text)
+            log.exception("storing a permission failed")
+            raise ApiError(503, "chain_unavailable", "the agent could not submit the approval") from None
+        return {"ok": True, "token": token}
 
     @app.get("/attacks")
     def attacks():
@@ -231,7 +273,8 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
     # ---- admin ----
     @app.post("/admin/research/run", status_code=202, dependencies=[Depends(admin)])
     def admin_research(body: Keyed, bg: BackgroundTasks):
-        bg.add_task(agent.research_run)
+        if store.claim(f"research:{body.idempotencyKey}"):  # a repeated key does not send setTargets twice (NFR-7)
+            bg.add_task(_research_bg)
         return {"runId": f"run_{body.idempotencyKey}"}
 
     @app.post("/admin/rebalance/run", status_code=202, dependencies=[Depends(admin)])
@@ -254,5 +297,7 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
 
 def main() -> None:
     import uvicorn
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
     uvicorn.run(create_app(), host="127.0.0.1", port=8000)

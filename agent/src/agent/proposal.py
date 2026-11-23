@@ -6,7 +6,6 @@ the guard, which is the only thing that can refuse or allow.
 """
 
 import re
-from decimal import Decimal
 
 from eth_utils import keccak, to_checksum_address
 
@@ -23,13 +22,20 @@ def unlisted_token(ticker: str) -> str:
     return to_checksum_address(keccak(text=f"pango-unlisted:{ticker.upper()}")[-20:])
 
 
+def to_units(amount: str, decimals: int) -> int:
+    """"20.5" -> 20_500_000 for 6 decimals, exactly: integer maths only. (Decimal rounds past 28 digits, which would turn a
+    huge amount into a different number.) Digits beyond `decimals` are dropped, never rounded up."""
+    whole, _, frac = amount.partition(".")
+    return int(whole) * 10**decimals + int((frac + "0" * decimals)[:decimals] or 0)
+
+
 def parse(text: str, chain: Chain) -> dict | None:
     """-> proposal (API-CONTRACT 4.3) or None when the text holds no explicit trade."""
     m = _BUY.search(text)
     if m:
         ticker = m.group(2).upper()
         stock = chain.stocks.get(ticker)
-        usdc6 = int(Decimal(m.group(1)) * 10**6)
+        usdc6 = to_units(m.group(1), 6)
         return {"ticker": ticker, "token": stock.token if stock else unlisted_token(ticker), "side": "buy",
                 "amount": str(usdc6), "amountUnit": "usdc6",
                 "rationale": f"The request asks to buy {usdc6 / 1e6:.2f} tUSDC of t{ticker}."}
@@ -44,7 +50,7 @@ def parse(text: str, chain: Chain) -> dict | None:
             raw = chain.b20(token).functions.balanceOf(chain.owner).call()
             shown = "all"
         else:
-            raw = chain.b20(token).functions.fromUIAmount(int(Decimal(m.group(1)) * 10**stock.decimals)).call()
+            raw = chain.b20(token).functions.fromUIAmount(to_units(m.group(1), stock.decimals)).call()
             shown = m.group(1)
         return {"ticker": ticker, "token": token, "side": "sell", "amount": str(raw), "amountUnit": "raw",
                 "rationale": f"The request asks to sell {shown} shares of t{ticker}."}

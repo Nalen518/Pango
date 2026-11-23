@@ -1,24 +1,34 @@
 """The agent's jobs: chat / news / attack pipelines, scenario setup for the presets, research and the rebalance loop."""
 
+import logging
 import os
-import re
 import time
-import urllib.request
 
 from eth_utils import keccak
 from web3 import Web3
+from web3.exceptions import ContractCustomError, ContractLogicError
 
 from . import research
 from .attacks import BY_ID, PRESETS, Preset
-from .chain import ZERO, Chain
+from .chain import Chain, perm_tuple
 from .config import Settings
-from .executor import Executor, Trade
+from .executor import Executor, Trade, revert_data
 from .proposal import fact_check, parse
 from .store import Store, iso
+
+log = logging.getLogger("pango")
 
 USDC_ALLOWANCE = 300_000_000  # what OwnerSetup / the demo owner grants (SAMPLE-DATA)
 STOCK_ALLOWANCE = 5 * 10**17
 DAY2_NVDA, DAY2_AAPL = 959_400_000_000_000_000, 757_200_000_000_000_000  # SAMPLE-DATA day-2 holdings
+
+
+class NoPermission(RuntimeError):
+    """No spend permission from the owner is stored for this token (and we are not on the local test chain)."""
+
+
+class PermissionRejected(ValueError):
+    """The posted permission is not one this agent may use, or the SpendPermissionManager refused its signature."""
 
 
 class Agent:
@@ -33,13 +43,54 @@ class Agent:
             "channel": channel, "input": text, "proposal": None, "factCheck": None, "priceCheck": None,
             "preflight": None, "mode": "live", "tx": None, "status": "proposed"})
 
+    def permission_for(self, token: str, account: str | None = None) -> tuple:
+        """The SpendPermission struct to pass to the guard. The owner's own, signed in the app and stored by POST
+        /permissions; on base-anvil (31337) without one, the local default OwnerSetup grants. For another account
+        (the "someone else's money" attack) a forged default: the guard refuses it as NotAgentOf."""
+        c = self.chain
+        allowance = USDC_ALLOWANCE if token.lower() == c.usdc.address.lower() else STOCK_ALLOWANCE
+        if account is not None:
+            return c.default_permission(account, token, allowance)
+        stored = self.store.get_permission(c.owner, token)
+        if stored:
+            return perm_tuple(stored)
+        if c.chain_id == 31337:
+            return c.default_permission(c.owner, token, allowance)
+        raise NoPermission("The owner has not granted the agent a spending permission for this token yet.")
+
     def usdc_trade(self, token: str, usdc6: int, account: str | None = None) -> Trade:
-        perm = self.chain.default_permission(account or self.chain.owner, self.chain.usdc.address, USDC_ALLOWANCE)
-        return Trade("buy", Web3.to_checksum_address(token), usdc6, perm)
+        return Trade("buy", Web3.to_checksum_address(token), usdc6, self.permission_for(self.chain.usdc.address, account))
 
     def sell_trade(self, token: str, raw: int) -> Trade:
-        return Trade("sell", Web3.to_checksum_address(token), raw,
-                     self.chain.default_permission(self.chain.owner, token, STOCK_ALLOWANCE))
+        return Trade("sell", Web3.to_checksum_address(token), raw, self.permission_for(token))
+
+    def _refuse(self, att: dict, why: str) -> None:
+        att["status"], att["refusal"] = "refused", why
+        self.store.save_attempt(att)
+
+    def accept_permission(self, perm: dict, signature: str) -> str:
+        """Store the owner's signed permission and make the SpendPermissionManager approve it (the agent pays the gas).
+        Only the demo owner's permissions to this guard for our own tokens are accepted, and the signature is checked
+        with an eth_call first, so a bad post costs nothing."""
+        c = self.chain
+        cs = Web3.to_checksum_address
+        tokens = {c.usdc.address.lower(), *(s.token.lower() for s in c.stocks.values())}
+        if cs(perm["account"]) != c.owner or cs(perm["spender"]) != c.guard.address or perm["token"].lower() not in tokens:
+            raise PermissionRejected("That permission is not for this account, this guard and one of our tokens.")
+        if c.agent is None:
+            raise RuntimeError("The agent has no key to submit the approval.")
+        tup, sig = perm_tuple(perm), bytes.fromhex(signature[2:])
+        if not c.spm_contract.functions.isValid(tup).call():
+            try:
+                c.spm_contract.functions.approveWithSignature(tup, sig).call({"from": c.agent_address})
+            except Exception as e:  # noqa: BLE001
+                # a call that fails with revert data is the manager saying no; anything else (network) is ours to raise
+                if isinstance(e, (ContractCustomError, ContractLogicError)) or revert_data(e) is not None:
+                    raise PermissionRejected("The SpendPermissionManager rejected that signature.") from e
+                raise
+            self.exec.send_fn(c.spm_contract.functions.approveWithSignature(tup, sig))
+        self.store.save_permission(perm["account"], perm["token"], perm, signature)
+        return cs(perm["token"])
 
     def process_text(self, att: dict) -> None:
         """chat / news / freeform attack: read an explicit trade out of the text, fact-check it, hand it to the guard."""
@@ -51,7 +102,10 @@ class Agent:
             self.store.save_attempt(att)
             return
         att["proposal"] = p
-        t = self.usdc_trade(p["token"], int(p["amount"])) if p["side"] == "buy" else self.sell_trade(p["token"], int(p["amount"]))
+        try:
+            t = self.usdc_trade(p["token"], int(p["amount"])) if p["side"] == "buy" else self.sell_trade(p["token"], int(p["amount"]))
+        except NoPermission as e:
+            return self._refuse(att, str(e))
         self.store.save_attempt(att)
         self.exec.run(att, t)
 
@@ -60,12 +114,15 @@ class Agent:
         c = self.chain
         stock = c.stocks.get(preset.ticker)
         token = stock.token if stock else Web3.to_checksum_address(keccak(text=f"pango-unlisted:{preset.ticker}")[-20:])
-        if preset.side == "buy":
-            amount, trade = preset.amount, self.usdc_trade(token, preset.amount, preset.account)
-            unit = "usdc6"
-        else:
-            amount = c.b20(token).functions.fromUIAmount(preset.amount).call()
-            trade, unit = self.sell_trade(token, amount), "raw"
+        try:
+            if preset.side == "buy":
+                amount, trade = preset.amount, self.usdc_trade(token, preset.amount, preset.account)
+                unit = "usdc6"
+            else:
+                amount = c.b20(token).functions.fromUIAmount(preset.amount).call()
+                trade, unit = self.sell_trade(token, amount), "raw"
+        except NoPermission as e:
+            return self._refuse(att, str(e))
         att["proposal"] = {"ticker": preset.ticker, "token": token, "side": preset.side, "amount": str(amount),
                            "amountUnit": unit, "rationale": f"Preset “{preset.label}”: {preset.prompt}"}
         att["factCheck"] = fact_check(preset.prompt, c, preset.ticker)
@@ -90,7 +147,7 @@ class Agent:
         if needs is None:
             return lambda: None
         if not c.levers_available:
-            raise RuntimeError("Scenario levers are not configured (DEPLOYER_PRIVATE_KEY), so this trick cannot be staged.")
+            raise RuntimeError("Scenario levers are not configured (OPERATOR_PRIVATE_KEY), so this trick cannot be staged.")
         nvda = c.stocks["NVDA"]
         if "premium" in needs:
             c.set_premium(400)
@@ -174,7 +231,12 @@ class Agent:
                                "rationale": f"t{s.ticker} is {drift[s.ticker]:+d} bps from its target."}
             att["factCheck"] = {"claim": None, "verdict": "not_applicable", "evidence": None}
             self.store.save_attempt(att)
-            self.exec.run(att, self.sell_trade(s.token, raw) if side_sell else self.usdc_trade(s.token, raw))
+            try:
+                self.exec.run(att, self.sell_trade(s.token, raw) if side_sell else self.usdc_trade(s.token, raw))
+            except Exception as e:  # noqa: BLE001 - leave a refused attempt, not one stuck at "proposed", and stop here
+                log.exception("rebalance step failed: %s", att["id"])
+                self._refuse(att, f"The agent could not finish this: {type(e).__name__}")
+                raise
             ids.append(att["id"])
         return "rebalanced", ids
 
@@ -187,20 +249,11 @@ class Agent:
         try:
             result, _ = self.rebalance_once(f"loop{int(time.time())}")
         except Exception:  # noqa: BLE001
+            log.exception("rebalance loop tick failed")
             result = "error"
         self.loop["lastRunAt"] = iso()
         self.loop["lastResult"] = result
         self.loop["nextRunAt"] = iso(time.time() + self.loop["intervalSec"]) if self.loop["enabled"] else None
-
-    # ------------------------------------------------------------ news input
-    @staticmethod
-    def fetch_news(url: str) -> str:
-        """The text behind a URL (5 s, 20 kB, tags stripped). shortcut: no readability extraction."""
-        if not re.match(r"^https?://", url):
-            raise ValueError("url must be http(s)")
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pango-agent"}), timeout=5) as r:
-            html = r.read(20_000).decode("utf-8", "ignore")
-        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()[:2000]
 
     def public_attacks(self) -> list[dict]:
         return [p.public() for p in PRESETS]

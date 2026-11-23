@@ -139,7 +139,7 @@ def test_gas_budget_reserve_and_settle():
 
 
 def _settings(**kw) -> Settings:
-    base = dict(rpc_url="", chain_id_expected=None, agent_private_key=None, agent_address=None, deployer_private_key=None,
+    base = dict(rpc_url="", chain_id_expected=None, agent_private_key=None, agent_address=None, operator_private_key=None,
                 owner_address="", admin_token=None, database_url="sqlite:///:memory:", gas_budget_daily=1_000_000,
                 allowed_origin="", builder_code=None, proof_mode=True, deployments_file=None)
     return Settings(**{**base, **kw})

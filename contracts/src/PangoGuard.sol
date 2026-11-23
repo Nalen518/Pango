@@ -112,6 +112,7 @@ contract PangoGuard is Ownable2Step, ReentrancyGuard {
     error ZeroResearchHash();
     error ZeroAddress();
     error InvalidBounds(uint16 minBps, uint16 maxBps);
+    error InvalidFeed(address feed);
 
     // ---- events (API-CONTRACT §2.5) ----
     event AgentSet(address indexed account, address indexed agent);
@@ -161,6 +162,9 @@ contract PangoGuard is Ownable2Step, ReentrancyGuard {
 
     function configureStock(address token, StockConfig calldata cfg) external {
         if (token == address(0) || cfg.feed == address(0)) revert ZeroAddress();
+        // every price in the guard assumes an 8-decimal feed (x 1e10 to 18 decimals); another scale would make the
+        // fair-price check meaningless
+        if (AggregatorV3Interface(cfg.feed).decimals() != 8) revert InvalidFeed(cfg.feed);
         // a band over 100% would underflow the sell min price
         if (cfg.bandBps > BPS || cfg.staleBandBps > BPS) revert InvalidBounds(cfg.bandBps, cfg.staleBandBps);
         // feed is never zero once configured, so a zero feed means "first time": add it to the account's list

@@ -48,7 +48,7 @@ REASONS: dict[str, str] = {
 }
 # Errors only an agent or setup bug can cause; they have no user-facing meaning.
 INTERNAL = (
-    "LengthMismatch", "ZeroResearchHash", "ZeroAddress", "InvalidBounds", "ReentrancyGuardReentrantCall",
+    "LengthMismatch", "ZeroResearchHash", "ZeroAddress", "InvalidBounds", "InvalidFeed", "ReentrancyGuardReentrantCall",
     "SafeCastOverflowedUintDowncast", "OwnableInvalidOwner", "ExpectedPause", "AccountNotSeizable",
 )
 

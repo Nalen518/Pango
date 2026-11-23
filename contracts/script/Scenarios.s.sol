@@ -15,7 +15,7 @@ abstract contract Scenario is PangoScript {
     function run() external {
         _requireTestnet();
         Deployment memory d = _load();
-        vm.startBroadcast(vm.envUint("DEPLOYER_PRIVATE_KEY"));
+        vm.startBroadcast(_operatorKey());
         _apply(d);
         vm.stopBroadcast();
     }

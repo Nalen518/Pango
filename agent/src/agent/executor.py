@@ -64,8 +64,14 @@ class Executor:
                 raise  # a transport problem is not a guard verdict
             return False, decode_revert(data)
 
-    def run(self, att: dict, t: Trade, ticker: str | None = None) -> dict:
-        """Fill `att` (preflight, priceCheck, mode, tx, status) for one trade and persist it."""
+    def run(self, att: dict, t: Trade) -> dict:
+        """Fill `att` (preflight, priceCheck, mode, tx, status) for one trade and persist it. Holds the chain lock from
+        the preflight to the receipt: a preset moves a lever (a 4% premium) under the same lock, so a chat trade can
+        never preflight inside that window and then send after the lever is undone."""
+        with self.lock:
+            return self._run(att, t)
+
+    def _run(self, att: dict, t: Trade) -> dict:
         stock = self.chain.stock_by_token(t.token)
         ok, err = self.preflight(t)
         att["preflight"] = {"ok": ok}
@@ -136,16 +142,18 @@ class Executor:
                     att["status"] = "confirmed" if r.status == 1 else "reverted"
                     self.store.settle_gas(PROOF_GAS_LIMIT, r.gasUsed)
                     return
-                except TimeExhausted:  # still pending: leave it, never resend
+                except TimeExhausted:
+                    # still pending: it may yet mine, so the reservation stays (conservative) and it is never resent
                     att["tx"]["status"] = "pending"
                     return
                 except ChainGuardError:
                     raise
-                except Exception as e:  # noqa: BLE001
-                    if attempt_no == 2 or att.get("tx"):
+                except Exception:  # noqa: BLE001
+                    if att.get("tx"):  # a hash exists: it may be mined, so keep the reservation and do not retry
+                        att["status"] = "sent"
+                        raise
+                    if attempt_no == 2:  # nothing was sent: give the whole reservation back
                         self.store.settle_gas(PROOF_GAS_LIMIT, 0)
-                        att["tx"] = att.get("tx") or None
-                        att["status"] = "sent" if att.get("tx") else att["status"]
                         raise
                     time.sleep(1)
 

@@ -1408,6 +1408,17 @@
  },
  {
   "type": "error",
+  "name": "InvalidFeed",
+  "inputs": [
+   {
+    "name": "feed",
+    "type": "address",
+    "internalType": "address"
+   }
+  ]
+ },
+ {
+  "type": "error",
   "name": "InvalidFeedAnswer",
   "inputs": [
    {

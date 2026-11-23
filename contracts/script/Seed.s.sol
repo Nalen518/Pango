@@ -15,7 +15,7 @@ contract Seed is PangoScript {
         _requireTestnet();
         Deployment memory d = _load();
         address owner = vm.envAddress("OWNER_ADDRESS");
-        uint256 key = vm.envUint("DEPLOYER_PRIVATE_KEY");
+        uint256 key = _operatorKey();
 
         vm.startBroadcast(key);
         d.nvdaFeed.setAnswer(NVDA_8);
