@@ -21,6 +21,7 @@ os.environ.update(KEYS)
 os.environ.update({
     "BASE_SEPOLIA_RPC_URL": "http://127.0.0.1:8545", "CHAIN_ID": "31337", "ADMIN_TOKEN": "e2e-admin",
     "OWNER_ADDRESS": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", "DATABASE_URL": "sqlite:///:memory:",
+    "BUILDER_CODE": "bc_b7k3p9da",  # the agent's real code (D9): checked below on a real transaction
     "BASE_MAINNET_RPC_URL": "http://127.0.0.1:1",  # unreachable on purpose: the signal is recorded "unavailable"
 })
 
@@ -104,6 +105,8 @@ check("AT-02 moved exactly 20 tUSDC for 0.1096 shares", before_usdc - usdc_bal()
 pc = a["priceCheck"]
 check("AT-02 priceCheck (D18)", pc["feedPrice"] == "182400000000000000000" and pc["maxPrice"] == "184224000000000000000"
       and pc["stale"] is False and pc["bandBps"] == 100 and pc["feedAgeSec"] < 120 and a["tx"]["blockNumber"] == pc["atBlock"])
+inp = chain.w3.eth.get_transaction(a["tx"]["hash"])["input"].hex()
+check("AT-02 calldata ends with the ERC-8021 Builder Code suffix", inp.endswith("62635f62376b33703964610b0080218021802180218021802180218021"), inp[-60:])
 check("guard holds nothing after AT-02", usdc_bal(chain.guard.address) == 0 and bal(NV.token, chain.guard.address) == 0)
 
 print("== idempotency")

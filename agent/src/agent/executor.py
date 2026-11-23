@@ -126,8 +126,7 @@ class Executor:
                     tx = self.fn(t).build_transaction({
                         "from": acct.address, "gas": PROOF_GAS_LIMIT, "chainId": self.chain.chain_id,
                         "nonce": w3.eth.get_transaction_count(acct.address, "pending")})
-                    if self.s.builder_code:
-                        tx["data"] = "0x" + (to_bytes(hexstr=tx["data"]) + builder_suffix(self.s.builder_code)).hex()
+                    self._attribute(tx)
                     h = w3.eth.send_raw_transaction(acct.sign_transaction(tx).raw_transaction)
                     att["tx"] = self._tx(h.hex(), "pending")
                     att["status"] = "sent"
@@ -150,6 +149,11 @@ class Executor:
                         raise
                     time.sleep(1)
 
+    def _attribute(self, tx: dict) -> None:
+        """Append the ERC-8021 Builder Code suffix (API-CONTRACT 6.4) to an agent transaction's calldata."""
+        if self.s.builder_code:
+            tx["data"] = "0x" + (to_bytes(hexstr=tx["data"]) + builder_suffix(self.s.builder_code)).hex()
+
     def send_fn(self, fn) -> str:
         """Send one agent-signed call that is not a trade (setTargets) and wait. Same chain-id guard as a trade."""
         with self.lock:
@@ -159,6 +163,7 @@ class Executor:
                 raise RuntimeError("AGENT_PRIVATE_KEY is not set")
             tx = fn.build_transaction({"from": acct.address, "gas": PROOF_GAS_LIMIT, "chainId": self.chain.chain_id,
                                        "nonce": w3.eth.get_transaction_count(acct.address, "pending")})
+            self._attribute(tx)
             h = w3.eth.send_raw_transaction(acct.sign_transaction(tx).raw_transaction)
             if w3.eth.wait_for_transaction_receipt(h, timeout=60).status != 1:
                 raise RuntimeError(f"transaction reverted: {h.hex()}")
