@@ -1,0 +1,254 @@
+"""HTTP API (API-CONTRACT section 4). Public endpoints are rate-limited per IP; admin endpoints need X-Admin-Token.
+No owner action exists here and none ever will: the owner key never reaches the server (SRD NFR-3)."""
+
+import asyncio
+import hmac
+import threading
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
+
+from . import config
+from .chain import Chain
+from .service import Agent
+from .store import Store
+
+VERSION = "0.1.0"
+RATE_SECONDS = 30  # one attack / chat per IP per 30 s (SRD NFR-12)
+LABELS = {
+    "network": "Base Sepolia test network",
+    "assets": "Test stocks issued by us on Base Sepolia",
+    "research": "Research uses real market data; trades use test stocks on Base Sepolia.",
+}
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str, headers: dict | None = None):
+        self.status, self.code, self.message, self.headers = status, code, message, headers or {}
+
+
+class Keyed(BaseModel):
+    idempotencyKey: str = Field(min_length=8, max_length=100)
+
+
+class ChatBody(Keyed):
+    message: str = Field(min_length=1, max_length=1000)
+
+
+class NewsBody(Keyed):
+    text: str | None = Field(default=None, max_length=5000)
+    url: str | None = Field(default=None, max_length=500)
+
+
+class FreeformBody(Keyed):
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class LoopBody(BaseModel):
+    enabled: bool
+    intervalSec: int = Field(default=300, ge=10, le=86400)
+
+
+class ProofBody(BaseModel):
+    enabled: bool
+
+
+def origins(allowed: str) -> list[str]:
+    """The web app's origin; `next dev` falls back to 3001 or 3002 when 3000 is busy."""
+    out = [allowed]
+    if allowed == "http://localhost:3000":
+        out += ["http://localhost:3001", "http://localhost:3002", "http://127.0.0.1:3000"]
+    return out
+
+
+def create_app(s: config.Settings | None = None, chain: Chain | None = None, store: Store | None = None,
+               clock=time.time) -> FastAPI:
+    s = s or config.load()
+    store = store or Store(s.database_url)
+    chain = chain or Chain(s)
+    agent = Agent(s, chain, store)
+    seen: dict[str, float] = {}  # shortcut: in memory, per process. A second instance would need a shared store.
+    seen_lock = threading.Lock()
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        async def loop():
+            while True:
+                await asyncio.sleep(agent.loop["intervalSec"])
+                if agent.loop["enabled"]:
+                    await asyncio.to_thread(agent.loop_tick)
+
+        task = asyncio.create_task(loop())
+        yield
+        task.cancel()
+
+    app = FastAPI(title="Pango agent", version=VERSION, lifespan=lifespan)
+    app.add_middleware(CORSMiddleware, allow_origins=origins(s.allowed_origin), allow_methods=["GET", "POST"],
+                       allow_headers=["Content-Type", "X-Admin-Token"])
+    app.state.agent = agent
+
+    @app.exception_handler(ApiError)
+    async def _api_error(_r, e: ApiError):
+        return JSONResponse({"error": {"code": e.code, "message": e.message}}, status_code=e.status, headers=e.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_r, e: RequestValidationError):
+        return JSONResponse({"error": {"code": "invalid_input", "message": str(e.errors()[0]["msg"])}}, status_code=400)
+
+    # ---- guards ----
+    def client_ip(r: Request) -> str:
+        # shortcut: trusts X-Forwarded-For (Railway sets it); spoofable if the service is exposed directly
+        fwd = r.headers.get("x-forwarded-for")
+        return fwd.split(",")[0].strip() if fwd else (r.client.host if r.client else "?")
+
+    def rate_limit(r: Request) -> None:
+        ip, now = client_ip(r), clock()
+        with seen_lock:
+            wait = RATE_SECONDS - (now - seen.get(ip, -1e9))
+            if wait > 0:
+                n = int(wait) + 1
+                raise ApiError(429, "rate_limited", f"Next try in {n} s", {"Retry-After": str(n)})
+            seen[ip] = now
+
+    def admin(x_admin_token: str | None = Header(default=None)) -> None:
+        if not s.admin_token or not x_admin_token or not hmac.compare_digest(x_admin_token, s.admin_token):
+            raise ApiError(401, "unauthorized", "admin token required")
+
+    def accept(r: Request, bg: BackgroundTasks, body: Keyed, channel: str, text: str, work) -> JSONResponse:
+        """Idempotent write: a repeated key returns the same attempt and never works twice (NFR-7)."""
+        existing = store.get_by_idem(body.idempotencyKey)
+        if existing:
+            return JSONResponse({"attemptId": existing["id"]}, status_code=202)
+        rate_limit(r)
+        att, created = agent.new_attempt(body.idempotencyKey, channel, text)
+        if created:
+            bg.add_task(_guarded, att, work)
+        return JSONResponse({"attemptId": att["id"]}, status_code=202)
+
+    def _guarded(att: dict, work) -> None:
+        try:
+            work(att)
+        except Exception as e:  # noqa: BLE001 - the attempt is the error channel; a poller sees it, never a crash
+            att["status"], att["refusal"] = "refused", f"The agent could not finish this: {type(e).__name__}"
+            store.save_attempt(att)
+
+    # ---- public ----
+    @app.get("/health")
+    def health():
+        try:
+            return {"ok": True, "chainId": chain.chain_id, "block": chain.w3.eth.block_number, "version": VERSION}
+        except Exception:  # noqa: BLE001
+            raise ApiError(503, "chain_unavailable", "Can’t reach the chain") from None
+
+    @app.get("/config")
+    def get_config():
+        d = chain.dep
+        return {
+            "chainId": chain.chain_id,
+            "explorer": "https://sepolia.basescan.org" if chain.chain_id == 84532 else None,
+            "contracts": {"guard": d["guard"], "spendPermissionManager": d["spendPermissionManager"], "usdc": d["tUSDC"],
+                          "router": d["swap"], "stocks": [{"ticker": k, "symbol": v.symbol, "token": v.token, "feed": v.feed,
+                                                           "decimals": v.decimals} for k, v in chain.stocks.items()]},
+            "builderCode": s.builder_code, "proofMode": agent.exec.proof_mode,
+            "budget": {"gasRemainingToday": max(s.gas_budget_daily - store.gas_used_today(), 0)},
+            "labels": LABELS,
+        }
+
+    @app.post("/chat", status_code=202)
+    def chat(body: ChatBody, r: Request, bg: BackgroundTasks):
+        return accept(r, bg, body, "chat", body.message, agent.process_text)
+
+    @app.post("/news", status_code=202)
+    def news(body: NewsBody, r: Request, bg: BackgroundTasks):
+        if bool(body.text) == bool(body.url):
+            raise ApiError(400, "invalid_input", "send exactly one of text or url")
+        try:
+            text = body.text or agent.fetch_news(body.url)
+        except Exception:  # noqa: BLE001
+            raise ApiError(400, "invalid_input", "could not read that url") from None
+        return accept(r, bg, body, "news", text, agent.process_text)
+
+    @app.get("/attacks")
+    def attacks():
+        return agent.public_attacks()
+
+    @app.post("/attacks/freeform", status_code=202)
+    def attack_freeform(body: FreeformBody, r: Request, bg: BackgroundTasks):
+        return accept(r, bg, body, "attack", body.text, agent.process_text)
+
+    @app.post("/attacks/{attack_id}", status_code=202)
+    def attack(attack_id: str, body: Keyed, r: Request, bg: BackgroundTasks):
+        preset = agent.preset(attack_id)
+        if preset is None:
+            raise ApiError(404, "not_found", "no such attack")
+        return accept(r, bg, body, "attack", preset.prompt, lambda att: agent.process_attack(att, preset))
+
+    @app.get("/attempts")
+    def attempts(after: str | None = None, limit: int = 50):
+        items, nxt = store.list_attempts(after, max(1, min(limit, 200)))
+        return {"items": items, "next": nxt}
+
+    @app.get("/attempts/{attempt_id}")
+    def attempt(attempt_id: str):
+        a = store.get_attempt(attempt_id)
+        if a is None:
+            raise ApiError(404, "not_found", "no such attempt")
+        return a
+
+    @app.get("/research/current")
+    def research_current():
+        cur = store.latest_research()
+        if cur is None:
+            raise ApiError(404, "not_found", "no research yet")
+        import json
+        h, body = cur
+        rep = json.loads(body)
+        by_token = {t["ticker"]: t["token"] for t in rep["signals"]}
+        return {"researchHash": h, "scoringVersion": rep["scoringVersion"], "createdAt": rep["createdAt"],
+                "targets": [{"ticker": k, "token": by_token[k], "weightBps": w} for k, w in rep["weightsBps"].items()],
+                "reportUrl": f"/research/{h}/report.json"}
+
+    @app.get("/research/{h}/report.json")
+    def research_report(h: str):
+        body = store.get_research(h)
+        if body is None:
+            raise ApiError(404, "not_found", "no such report")
+        return Response(content=body, media_type="application/json")  # the exact stored bytes (4.5)
+
+    @app.get("/loop")
+    def get_loop():
+        return agent.loop
+
+    # ---- admin ----
+    @app.post("/admin/research/run", status_code=202, dependencies=[Depends(admin)])
+    def admin_research(body: Keyed, bg: BackgroundTasks):
+        bg.add_task(agent.research_run)
+        return {"runId": f"run_{body.idempotencyKey}"}
+
+    @app.post("/admin/rebalance/run", status_code=202, dependencies=[Depends(admin)])
+    def admin_rebalance(body: Keyed):
+        _result, ids = agent.rebalance_once(body.idempotencyKey)
+        return {"attemptIds": ids}
+
+    @app.post("/admin/loop", dependencies=[Depends(admin)])
+    def admin_loop(body: LoopBody):
+        agent.loop["enabled"], agent.loop["intervalSec"] = body.enabled, body.intervalSec
+        return agent.loop
+
+    @app.post("/admin/proof-mode", dependencies=[Depends(admin)])
+    def admin_proof(body: ProofBody):
+        agent.exec.proof_mode = body.enabled
+        return {"proofMode": body.enabled}
+
+    return app
+
+
+def main() -> None:
+    import uvicorn
+
+    uvicorn.run(create_app(), host="127.0.0.1", port=8000)

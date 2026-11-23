@@ -19,3 +19,6 @@ broadcast/*/31337/
 # local base-anvil deployment
 contracts/deployments/31337.json
 contracts/broadcast/*/31337/
+
+# agent local database
+agent/pango.db

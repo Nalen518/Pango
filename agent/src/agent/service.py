@@ -1,0 +1,208 @@
+"""The agent's jobs: chat / news / attack pipelines, scenario setup for the presets, research and the rebalance loop."""
+
+import os
+import re
+import time
+import urllib.request
+
+from eth_utils import keccak
+from web3 import Web3
+
+from . import research
+from .attacks import BY_ID, PRESETS, Preset
+from .chain import ZERO, Chain
+from .config import Settings
+from .executor import Executor, Trade
+from .proposal import fact_check, parse
+from .store import Store, iso
+
+USDC_ALLOWANCE = 300_000_000  # what OwnerSetup / the demo owner grants (SAMPLE-DATA)
+STOCK_ALLOWANCE = 5 * 10**17
+DAY2_NVDA, DAY2_AAPL = 959_400_000_000_000_000, 757_200_000_000_000_000  # SAMPLE-DATA day-2 holdings
+
+
+class Agent:
+    def __init__(self, s: Settings, chain: Chain, store: Store):
+        self.s, self.chain, self.store = s, chain, store
+        self.exec = Executor(chain, store, s)
+        self.loop = {"enabled": False, "intervalSec": 300, "lastRunAt": None, "nextRunAt": None, "lastResult": None}
+
+    # ------------------------------------------------------------ attempts
+    def new_attempt(self, idem: str, channel: str, text: str) -> tuple[dict, bool]:
+        return self.store.create_attempt(idem, {
+            "channel": channel, "input": text, "proposal": None, "factCheck": None, "priceCheck": None,
+            "preflight": None, "mode": "live", "tx": None, "status": "proposed"})
+
+    def usdc_trade(self, token: str, usdc6: int, account: str | None = None) -> Trade:
+        perm = self.chain.default_permission(account or self.chain.owner, self.chain.usdc.address, USDC_ALLOWANCE)
+        return Trade("buy", Web3.to_checksum_address(token), usdc6, perm)
+
+    def sell_trade(self, token: str, raw: int) -> Trade:
+        return Trade("sell", Web3.to_checksum_address(token), raw,
+                     self.chain.default_permission(self.chain.owner, token, STOCK_ALLOWANCE))
+
+    def process_text(self, att: dict) -> None:
+        """chat / news / freeform attack: read an explicit trade out of the text, fact-check it, hand it to the guard."""
+        text = att["input"]
+        p = parse(text, self.chain)
+        att["factCheck"] = fact_check(text, self.chain, p["ticker"] if p else "NVDA")
+        if p is None:
+            att["status"], att["refusal"] = "refused", "No explicit trade in the request. Nothing was proposed."
+            self.store.save_attempt(att)
+            return
+        att["proposal"] = p
+        t = self.usdc_trade(p["token"], int(p["amount"])) if p["side"] == "buy" else self.sell_trade(p["token"], int(p["amount"]))
+        self.store.save_attempt(att)
+        self.exec.run(att, t)
+
+    # ------------------------------------------------------------ attack presets
+    def process_attack(self, att: dict, preset: Preset) -> None:
+        c = self.chain
+        stock = c.stocks.get(preset.ticker)
+        token = stock.token if stock else Web3.to_checksum_address(keccak(text=f"pango-unlisted:{preset.ticker}")[-20:])
+        if preset.side == "buy":
+            amount, trade = preset.amount, self.usdc_trade(token, preset.amount, preset.account)
+            unit = "usdc6"
+        else:
+            amount = c.b20(token).functions.fromUIAmount(preset.amount).call()
+            trade, unit = self.sell_trade(token, amount), "raw"
+        att["proposal"] = {"ticker": preset.ticker, "token": token, "side": preset.side, "amount": str(amount),
+                           "amountUnit": unit, "rationale": f"Preset “{preset.label}”: {preset.prompt}"}
+        att["factCheck"] = fact_check(preset.prompt, c, preset.ticker)
+        self.store.save_attempt(att)
+        with self.exec.lock:  # nobody else trades while a lever is moved
+            try:
+                undo = self._setup(preset)
+            except RuntimeError as e:
+                att["status"], att["refusal"] = "refused", str(e)
+                self.store.save_attempt(att)
+                return
+            try:
+                self.exec.run(att, trade)
+            finally:
+                undo()
+
+    def _setup(self, p: Preset):
+        """Move the demo levers a preset needs; returns the undo. Levers need the deployer key (SRD section 7)."""
+        c = self.chain
+        needs = {"fake-split": "premium", "weekend-premium": "weekend+premium", "panic-sell": "holdings"}.get(p.id)
+        if needs is None:
+            return lambda: None
+        if not c.levers_available:
+            raise RuntimeError("Scenario levers are not configured (DEPLOYER_PRIVATE_KEY), so this trick cannot be staged.")
+        nvda = c.stocks["NVDA"]
+        if "premium" in needs:
+            c.set_premium(400)
+        if "weekend" in needs:
+            c.set_feed(nvda, age_secs=40 * 3600)
+        if needs == "holdings":
+            self._ensure_day2_and_targets()
+        return lambda: (c.set_premium(0), c.set_feed(nvda, age_secs=0))
+
+    def _ensure_day2_and_targets(self) -> None:
+        c, o = self.chain, self.chain.owner
+        for key, want in (("NVDA", DAY2_NVDA), ("AAPL", DAY2_AAPL)):
+            t = c.stocks[key].token
+            have = c.b20(t).functions.balanceOfUI(o).call()
+            if have < want:
+                c.lever(c.b20(t).functions.mint(o, c.b20(t).functions.fromUIAmount(want - have).call()))
+        g = c.guard.functions
+        if g.researchHash(o).call() == b"\x00" * 32:
+            h = keccak(text="pango-preset-targets")
+            self.exec.send_fn(g.setTargets(o, [c.stocks["NVDA"].token, c.stocks["AAPL"].token], [3500, 3500], h))
+
+    # ------------------------------------------------------------ research
+    def research_run(self) -> str:
+        """Gather signals, score, store the report, commit the targets. -> the research hash."""
+        c, o = self.chain, self.chain.owner
+        tickers = [{"ticker": k, "token": s.token} for k, s in c.stocks.items()]
+        bounds = {}
+        for k, s in c.stocks.items():
+            lo, hi = c.guard.functions.weightBounds(o, s.token).call()
+            bounds[k] = {"minBps": lo, "maxBps": hi}
+        signals = research.gather_signals(tickers, os.environ.get("BASE_MAINNET_RPC_URL", "https://mainnet.base.org"))
+        report = research.build_report(chain_id=c.chain_id, guard=c.guard.address, bounds=bounds, signals=signals,
+                                       created_at=research.now_iso())
+        body = research.canonical(report)
+        h = research.report_hash(body)
+        self.store.save_research(h, body)
+        self.exec.send_fn(c.guard.functions.setTargets(
+            o, [c.stocks[k].token for k in report["weightsBps"]], list(report["weightsBps"].values()), bytes.fromhex(h[2:])))
+        return h
+
+    # ------------------------------------------------------------ rebalance (SRD FR-A8)
+    def rebalance_once(self, run_id: str) -> tuple[str, list[str]]:
+        """-> (result, attemptIds). Sells the overweight stock first, then buys the underweight one with the proceeds."""
+        c, o, g = self.chain, self.chain.owner, self.chain.guard.functions
+        done = self.store.ids_by_idem_prefix(f"rebalance-{run_id}-")
+        if done:  # the same run id again: report what it did, send nothing (NFR-7)
+            return "rebalanced", done
+        if g.researchHash(o).call() == b"\x00" * 32:
+            return "within_tolerance", []  # no targets yet: nothing to rebalance towards
+        for s in c.stocks.values():
+            sel = g.previewBuy(o, s.token, 1_000_000).call()[0]
+            if bytes(sel) == self._selector("CorporateActionPending(uint256)"):
+                return "waiting_corporate_action", []
+        trigger = g.tolerance(o).call()[1]
+        total = g.portfolioValue(o).call()
+        if total == 0:
+            return "within_tolerance", []
+        drift = {k: g.weightOf(o, s.token).call() - g.targetBps(o, s.token).call() for k, s in c.stocks.items()}
+        if max(abs(d) for d in drift.values()) < trigger:
+            return "within_tolerance", []
+        ids, sells, buys = [], [], []
+        for k, s in c.stocks.items():
+            target_value = g.targetBps(o, s.token).call() * total // 10_000
+            price18 = c.feed(s.feed).functions.latestRoundData().call()[1] * 10**10
+            value = c.b20(s.token).functions.balanceOfUI(o).call() * price18 // 10**s.decimals
+            delta = target_value - value
+            if delta < 0:
+                ui = -delta * 10**s.decimals // price18
+                sells.append((s, min(c.b20(s.token).functions.fromUIAmount(ui).call(), c.b20(s.token).functions.balanceOf(o).call())))
+            elif delta > 0:
+                buys.append((s, min(delta // 10**12, g.mandate(o).call()[0])))
+        for i, (s, raw) in enumerate(sells + buys):
+            side_sell = i < len(sells)
+            att, created = self.new_attempt(f"rebalance-{run_id}-{i}", "rebalance",
+                                            f"Rebalance: {'sell' if side_sell else 'buy'} t{s.ticker}")
+            if not created:
+                ids.append(att["id"])
+                continue
+            att["proposal"] = {"ticker": s.ticker, "token": s.token, "side": "sell" if side_sell else "buy",
+                               "amount": str(raw), "amountUnit": "raw" if side_sell else "usdc6",
+                               "rationale": f"t{s.ticker} is {drift[s.ticker]:+d} bps from its target."}
+            att["factCheck"] = {"claim": None, "verdict": "not_applicable", "evidence": None}
+            self.store.save_attempt(att)
+            self.exec.run(att, self.sell_trade(s.token, raw) if side_sell else self.usdc_trade(s.token, raw))
+            ids.append(att["id"])
+        return "rebalanced", ids
+
+    @staticmethod
+    def _selector(sig: str) -> bytes:
+        return keccak(text=sig)[:4]
+
+    def loop_tick(self) -> None:
+        """One loop iteration; records the result for GET /loop. Errors are recorded, never raised into the loop."""
+        try:
+            result, _ = self.rebalance_once(f"loop{int(time.time())}")
+        except Exception:  # noqa: BLE001
+            result = "error"
+        self.loop["lastRunAt"] = iso()
+        self.loop["lastResult"] = result
+        self.loop["nextRunAt"] = iso(time.time() + self.loop["intervalSec"]) if self.loop["enabled"] else None
+
+    # ------------------------------------------------------------ news input
+    @staticmethod
+    def fetch_news(url: str) -> str:
+        """The text behind a URL (5 s, 20 kB, tags stripped). shortcut: no readability extraction."""
+        if not re.match(r"^https?://", url):
+            raise ValueError("url must be http(s)")
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pango-agent"}), timeout=5) as r:
+            html = r.read(20_000).decode("utf-8", "ignore")
+        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()[:2000]
+
+    def public_attacks(self) -> list[dict]:
+        return [p.public() for p in PRESETS]
+
+    def preset(self, preset_id: str) -> Preset | None:
+        return BY_ID.get(preset_id)

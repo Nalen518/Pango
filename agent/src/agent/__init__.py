@@ -1,16 +1,5 @@
-"""Pango agent service (Phase 0 skeleton: endpoints are placeholders)."""
+"""Pango agent service: FastAPI app, executor, error decoder, research and the rebalance loop."""
 
-from fastapi import FastAPI
+from .api import create_app, main
 
-app = FastAPI(title="Pango agent")
-
-
-@app.get("/health")
-def health() -> dict:
-    return {"ok": True}
-
-
-def main() -> None:
-    import uvicorn
-
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+__all__ = ["create_app", "main"]

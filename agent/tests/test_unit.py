@@ -1,0 +1,212 @@
+"""Unit gate for B3: decoder, idempotency, scoring reproducibility, chain-id guard, gas budget. No node needed."""
+
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from eth_abi import encode
+from eth_utils import keccak
+
+from agent import research
+from agent.chain import ChainGuardError, assert_testnet
+from agent.config import Settings
+from agent.decoder import INTERNAL, REASONS, TABLE, decode_revert, selector
+from agent.executor import Executor, builder_suffix
+from agent.store import Store
+
+STATES_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "states.ts"
+
+
+def sel(sig: str) -> str:
+    return "0x" + keccak(text=sig)[:4].hex()
+
+
+# ------------------------------------------------------------------ decoder
+def test_decodes_guard_error_with_args():
+    data = sel("AboveFairValue(uint256,uint256)") + encode(["uint256", "uint256"], [189_700 * 10**15, 184_224 * 10**15]).hex()
+    d = decode_revert(data)
+    assert d.name == "AboveFairValue"
+    assert d.args == {"paidPrice": str(189_700 * 10**15), "maxPrice": str(184_224 * 10**15)}  # big ints as strings
+    assert d.reason == "The price is too far from the reference price"
+
+
+@pytest.mark.parametrize("sig,expected", [
+    ("UnauthorizedSpendPermission()", "UnauthorizedSpendPermission"),
+    ("ExceededSpendPermission(uint256,uint256)", "ExceededSpendPermission"),
+    ("PolicyForbids(bytes32,uint64)", "PolicyForbids"),
+    ("ContractPaused(uint8)", "ContractPaused"),
+    ("InsufficientBalance(address,uint256,uint256)", "InsufficientBalance"),
+    ("OwnableUnauthorizedAccount(address)", "OwnableUnauthorizedAccount"),
+    ("SafeERC20FailedOperation(address)", "SafeERC20FailedOperation"),
+])
+def test_decodes_bubbled_errors(sig, expected):
+    assert decode_revert(sel(sig)).name == expected  # selector alone: args are dropped, the name survives
+
+
+def test_known_selectors_match_the_contract_doc():
+    # API-CONTRACT 2.4, computed with base-cast sig
+    assert sel("PolicyForbids(bytes32,uint64)") == "0xa43fec12"
+    assert sel("ContractPaused(uint8)") == "0xfd8c4245"
+    assert sel("OwnableUnauthorizedAccount(address)") == "0x118cdaa7"
+
+
+def test_unknown_selector_keeps_the_raw_selector():
+    d = decode_revert("0x9e4b17c2")
+    assert (d.name, d.selector, d.reason) == ("unknown", "0x9e4b17c2", "unknown error 0x9e4b17c2")
+
+
+def test_empty_and_garbage_revert_data():
+    assert decode_revert(None).reason == "unknown error"
+    assert decode_revert(sel("TargetOutOfBounds(address,uint16)")).name == "TargetOutOfBounds"  # truncated args
+
+
+def test_every_guard_and_bubbled_error_has_a_text_or_is_internal():
+    missing = [n for n, _, _ in TABLE.values() if n not in REASONS and n not in INTERNAL]
+    assert missing == []
+
+
+def test_texts_equal_the_states_board_titles():
+    """Receipt text of every error with a card = the card title, word for word (web/src/lib/states.ts)."""
+    src = STATES_TS.read_text(encoding="utf-8")
+    cards = dict(re.findall(r'code: "(\w+)", mark: "\w+", title: "([^"]+)"', src))
+    shared = [c for c in cards if c in REASONS]
+    assert len(shared) >= 20
+    for code in shared:
+        assert REASONS[code] == cards[code], code
+
+
+def test_selector_helper_matches_known_vector():
+    assert selector("OwnableUnauthorizedAccount", ["address"]) == "0x118cdaa7"
+
+
+# ------------------------------------------------------------------ idempotency
+def test_same_key_returns_the_same_attempt():
+    store = Store("sqlite:///:memory:")
+    a, created_a = store.create_attempt("key-1", {"channel": "chat", "input": "x"})
+    b, created_b = store.create_attempt("key-1", {"channel": "chat", "input": "y"})
+    assert created_a and not created_b
+    assert a["id"] == b["id"] and b["input"] == "x"  # the second request changed nothing
+    assert store.count_attempts() == 1
+    c, created_c = store.create_attempt("key-2", {"channel": "chat", "input": "z"})
+    assert created_c and c["id"] != a["id"]
+
+
+def test_attempts_list_newest_first_with_cursor():
+    store = Store("sqlite:///:memory:")
+    ids = [store.create_attempt(f"k{i}", {})[0]["id"] for i in range(5)]
+    page, nxt = store.list_attempts(None, 2)
+    assert [a["id"] for a in page] == sorted(ids, reverse=True)[:2]
+    assert nxt == page[-1]["id"]
+    rest, nxt2 = store.list_attempts(nxt, 10)
+    assert len(rest) == 3 and nxt2 is None
+
+
+# ------------------------------------------------------------------ gas budget
+def test_gas_budget_reserve_and_settle():
+    store = Store("sqlite:///:memory:")
+    assert store.reserve_gas(450_000, 1_000_000)
+    assert store.reserve_gas(450_000, 1_000_000)
+    assert not store.reserve_gas(450_000, 1_000_000)  # 1.35M > 1M
+    store.settle_gas(450_000, 280_000)  # a send used less than it reserved: the difference comes back
+    assert store.gas_used_today() == 450_000 + 280_000
+    assert store.reserve_gas(250_000, 1_000_000)
+
+
+def _settings(**kw) -> Settings:
+    base = dict(rpc_url="", chain_id_expected=None, agent_private_key=None, agent_address=None, deployer_private_key=None,
+                owner_address="", admin_token=None, database_url="sqlite:///:memory:", gas_budget_daily=1_000_000,
+                allowed_origin="", builder_code=None, proof_mode=True, deployments_file=None)
+    return Settings(**{**base, **kw})
+
+
+def test_simulated_when_budget_is_spent_proof_otherwise():
+    store = Store("sqlite:///:memory:")
+    chain = SimpleNamespace(agent=object())
+    ex = Executor(chain, store, _settings())
+    err = decode_revert(sel("AboveFairValue(uint256,uint256)"))
+    assert ex._decide(False, err) == (True, "proof")
+    assert ex._decide(True, None) == (True, "live")
+    assert ex._decide(False, decode_revert(sel("ExceedsPerTradeCap(uint256,uint256)"))) == (False, "live")  # checked, not sent
+    store.reserve_gas(600_000, 1_000_000)
+    assert ex._decide(False, err) == (False, "simulated")
+    assert Executor(SimpleNamespace(agent=None), store, _settings())._decide(True, None) == (False, "simulated")
+    ex.proof_mode = False
+    assert ex._decide(False, err) == (False, "live")
+
+
+# ------------------------------------------------------------------ chain-id guard
+def fake_w3(chain_id: int):
+    return SimpleNamespace(eth=SimpleNamespace(chain_id=chain_id))
+
+
+@pytest.mark.parametrize("cid", [1, 8453, 10, 84531, 0])
+def test_refuses_every_chain_but_anvil_and_sepolia(cid):
+    with pytest.raises(ChainGuardError):
+        assert_testnet(fake_w3(cid))
+
+
+@pytest.mark.parametrize("cid", [31337, 84532])
+def test_allows_anvil_and_sepolia(cid):
+    assert assert_testnet(fake_w3(cid)) == cid
+
+
+def test_refuses_a_chain_that_is_not_the_configured_one():
+    with pytest.raises(ChainGuardError):
+        assert_testnet(fake_w3(31337), expected=84532)
+
+
+# ------------------------------------------------------------------ research: scoring and report
+BOUNDS = {"NVDA": {"minBps": 1000, "maxBps": 4000}, "AAPL": {"minBps": 1000, "maxBps": 4000}}
+
+
+def sig(ticker, change=None, nav=None):
+    fm = {"status": "ok", "window": "7d", "changeBps": change, "source": "t"} if change is not None else \
+        {"status": "unavailable", "window": "7d", "changeBps": None, "source": "t"}
+    return {"ticker": ticker, "token": "0x" + "11" * 20, "feedMomentum": fm,
+            "navPremium": {"status": "ok", "bps": nav} if nav is not None else {"status": "unavailable", "bps": None},
+            "corporateAction": {"pending": False, "effectiveAt": 0, "newUIMultiplier": str(10**18)}, "news": []}
+
+
+def test_score_fixed_vectors():
+    assert research.score([sig("NVDA", 312), sig("AAPL", -150)], BOUNDS) == {"NVDA": 3531, "AAPL": 3485}
+    assert research.score([sig("NVDA"), sig("AAPL")], BOUNDS) == {"NVDA": 3500, "AAPL": 3500}  # missing signals add 0
+    assert research.score([sig("NVDA", 99_999), sig("AAPL", -99_999)], BOUNDS) == {"NVDA": 4000, "AAPL": 3000}  # tilt cap, then bounds
+    assert research.score([sig("NVDA", 0, nav=100)], {"NVDA": BOUNDS["NVDA"]}) == {"NVDA": 3450}
+    assert research.trunc_div(-5, 10) == 0 and research.trunc_div(-15, 10) == -1  # toward zero, not floor
+
+
+def make_report(**kw):
+    return research.build_report(chain_id=31337, guard="0x" + "22" * 20, bounds=BOUNDS,
+                                 signals=[sig("NVDA", 312), sig("AAPL", -150)], created_at="2026-11-23T00:00:00Z", **kw)
+
+
+def test_report_is_reproducible_and_hash_is_of_the_bytes():
+    a, b = make_report(), make_report()
+    assert research.canonical(a) == research.canonical(b)
+    body = research.canonical(a)
+    assert research.report_hash(body) == "0x" + keccak(body).hex()
+    shuffled = {k: a[k] for k in sorted(a, reverse=True)}  # key order must not matter
+    assert research.canonical(shuffled) == body
+    assert research.check_report(a) == []
+
+
+def test_llm_proposal_is_held_to_band_and_bounds():
+    r = make_report(llm_proposal={"NVDA": 3900, "AAPL": 1100})  # asks far outside baseline 3531 / 3485
+    assert r["weightsBps"] == {"NVDA": 3900, "AAPL": 2485}  # AAPL clamped to baseline - 1000
+    assert research.check_report(r) == []
+
+
+def test_check_report_catches_tampering():
+    r = make_report()
+    r["baselineBps"]["NVDA"] = 3000
+    assert any("recompute" in p for p in research.check_report(r))
+    r = make_report()
+    r["weightsBps"]["NVDA"] = 3900 + 700  # outside the band and the owner's bounds
+    probs = research.check_report(r)
+    assert any("band" in p or "baseline" in p for p in probs) and any("bounds" in p for p in probs)
+
+
+# ------------------------------------------------------------------ builder code suffix (ERC-8021)
+def test_builder_code_suffix_matches_the_doc_example():
+    assert builder_suffix("bc_b7k3p9da").hex() == "62635f62376b33703964610b0080218021802180218021802180218021"
