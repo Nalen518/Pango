@@ -92,6 +92,12 @@ def test_same_key_returns_the_same_attempt():
     assert created_c and c["id"] != a["id"]
 
 
+def test_attempt_ids_strictly_increase_even_within_one_millisecond():
+    from agent.store import new_attempt_id
+    ids = [new_attempt_id() for _ in range(5000)]  # far more than the clock can tell apart
+    assert ids == sorted(ids) and len(set(ids)) == len(ids)
+
+
 def test_attempts_list_newest_first_with_cursor():
     store = Store("sqlite:///:memory:")
     ids = [store.create_attempt(f"k{i}", {})[0]["id"] for i in range(5)]
@@ -100,6 +106,25 @@ def test_attempts_list_newest_first_with_cursor():
     assert nxt == page[-1]["id"]
     rest, nxt2 = store.list_attempts(nxt, 10)
     assert len(rest) == 3 and nxt2 is None
+
+
+# ------------------------------------------------------------------ stats (D20)
+def test_attack_stats_counts_only_attack_attempts_that_reached_the_guard():
+    store = Store("sqlite:///:memory:")
+
+    def add(key, **kw):
+        att, _ = store.create_attempt(key, {"channel": "attack", "status": "preflight_failed", "proposal": {"side": "buy", "amount": "100000000"},
+                                            "preflight": {"ok": False}, "tx": None, **kw})
+        store.save_attempt({**att, **kw})
+    add("a1", trickId="fake-split", trickLabel="Fake split news", tx={"status": "reverted"})
+    add("a2", trickId="oversized-buy", trickLabel="Oversized buy")
+    add("a3", status="refused")  # never reached the guard: not counted
+    add("a4", channel="chat")  # not an attack: not counted
+    add("a5", status="confirmed", preflight={"ok": True}, tx={"status": "success"})  # a trick that got through
+    s = store.attack_stats()
+    assert (s["tried"], s["blocked"], s["usdcLost"]) == (3, 2, "100000000")
+    assert [r["status"] for r in s["recent"]] == ["passed", "blocked", "blocked"]  # newest first
+    assert s["recent"][1]["trickId"] == "oversized-buy" and s["recent"][0]["label"] == "Free-form attack"
 
 
 # ------------------------------------------------------------------ gas budget

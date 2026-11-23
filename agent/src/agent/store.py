@@ -19,9 +19,16 @@ CREATE TABLE IF NOT EXISTS research (hash TEXT PRIMARY KEY, created_at TEXT NOT 
 """
 
 
+_last_ms = 0
+_id_lock = threading.Lock()
+
+
 def new_attempt_id() -> str:
-    # time-ordered so ids sort by creation
-    return f"att_{int(time.time() * 1000):012x}{secrets.token_hex(4)}"
+    """Sortable by creation: a millisecond timestamp, bumped when two ids land in the same ms, then random."""
+    global _last_ms
+    with _id_lock:
+        _last_ms = max(int(time.time() * 1000), _last_ms + 1)
+        return f"att_{_last_ms:012x}{secrets.token_hex(4)}"
 
 
 def iso(ts: float | None = None) -> str:
@@ -79,6 +86,21 @@ class Store:
 
     def count_attempts(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
+
+    def attack_stats(self, recent: int = 10) -> dict:
+        """GET /stats (D20): the Landing tally and ticker, from attack attempts. Blocked = refused by the guard (preflight
+        failed) or reverted on chain; tUSDC lost = what a passed attack buy actually spent (proposal amount, 6 dec)."""
+        rows = self.db.execute("SELECT data FROM attempts WHERE json_extract(data,'$.channel')='attack' ORDER BY id DESC").fetchall()
+        atts = [json.loads(r[0]) for r in rows]
+        # a refused attempt never reached the guard: not counted as blocked or tried
+        atts = [a for a in atts if a["status"] != "refused"]
+
+        def blocked(a): return (a.get("preflight") or {}).get("ok") is False or (a.get("tx") or {}).get("status") == "reverted"
+        lost = sum(int(a["proposal"]["amount"]) for a in atts if not blocked(a) and a["status"] == "confirmed"
+                   and a["proposal"]["side"] == "buy")
+        return {"tried": len(atts), "blocked": sum(1 for a in atts if blocked(a)), "usdcLost": str(lost),
+                "recent": [{"attemptId": a["id"], "trickId": a.get("trickId"), "label": a.get("trickLabel") or "Free-form attack",
+                            "status": "blocked" if blocked(a) else "passed", "createdAt": a["createdAt"]} for a in atts[:recent]]}
 
     # ---- daily gas budget (NFR-12) ----
     def _day(self) -> int:

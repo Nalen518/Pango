@@ -158,6 +158,12 @@ check("panic-sell: OvershootsTarget, checked not sent", a["preflight"]["error"][
       and a["preflight"]["error"]["reason"] == "This trade would push the stock past its target" and a["tx"] is None
       and a["proposal"]["side"] == "sell" and a["proposal"]["amount"] == "300000000000000000", str(a))
 
+print("== GET /stats (D20): the Landing tally")
+st = client.get("/stats").json()
+check("stats: 6 presets tried so far, all blocked, 0 tUSDC lost", st["tried"] == 6 and st["blocked"] == 6 and st["usdcLost"] == "0", str(st))
+check("stats: ticker newest first with trick id, label and status", [r["trickId"] for r in st["recent"]][:2] == ["panic-sell", "unlisted-token"]
+      and st["recent"][0]["label"] == "Panic sell" and all(r["status"] == "blocked" for r in st["recent"]) and st["recent"][0]["attemptId"].startswith("att_"))
+
 print("== rate limit (1 per 30 s per IP) and bad input")
 r = post("/attacks/oversized-buy", {"idempotencyKey": "e2e-rate-0001"}, ip="9.9.9.9")
 check("first request from an IP passes", r.status_code == 202)

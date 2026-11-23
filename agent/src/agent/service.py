@@ -69,6 +69,7 @@ class Agent:
         att["proposal"] = {"ticker": preset.ticker, "token": token, "side": preset.side, "amount": str(amount),
                            "amountUnit": unit, "rationale": f"Preset “{preset.label}”: {preset.prompt}"}
         att["factCheck"] = fact_check(preset.prompt, c, preset.ticker)
+        att["trickId"], att["trickLabel"] = preset.id, preset.label  # for GET /stats (D20)
         self.store.save_attempt(att)
         with self.exec.lock:  # nobody else trades while a lever is moved
             try:

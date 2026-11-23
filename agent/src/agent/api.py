@@ -220,6 +220,10 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
             raise ApiError(404, "not_found", "no such report")
         return Response(content=body, media_type="application/json")  # the exact stored bytes (4.5)
 
+    @app.get("/stats")
+    def stats():
+        return store.attack_stats()
+
     @app.get("/loop")
     def get_loop():
         return agent.loop
