@@ -22,3 +22,4 @@ contracts/broadcast/*/31337/
 
 # agent local database
 agent/pango.db
+*.db

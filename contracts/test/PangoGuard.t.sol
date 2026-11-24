@@ -574,6 +574,16 @@ contract PangoGuardTest is PangoGuardBase {
         assertEq(guard.router(), address(0xBEEF));
     }
 
+    /// The admin cannot give the role up by mistake: nobody could ever change a broken router again.
+    function test_renounceOwnership_isDisabled() public {
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
+        guard.renounceOwnership();
+        assertEq(guard.owner(), admin);
+        vm.prank(admin);
+        guard.setRouter(address(0xBEEF)); // still in charge of the router
+    }
+
     function test_ownable2Step() public {
         vm.prank(admin);
         guard.transferOwnership(rina);

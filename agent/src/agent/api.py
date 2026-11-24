@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import config
+from .attacks import BY_ID, PRESETS
 from .chain import Chain
 from .service import Agent, PermissionRejected
 from .store import Store
@@ -217,7 +218,7 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
 
     @app.get("/attacks")
     def attacks():
-        return agent.public_attacks()
+        return [p.public() for p in PRESETS]
 
     @app.post("/attacks/freeform", status_code=202)
     def attack_freeform(body: FreeformBody, r: Request, bg: BackgroundTasks):
@@ -225,7 +226,7 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
 
     @app.post("/attacks/{attack_id}", status_code=202)
     def attack(attack_id: str, body: Keyed, r: Request, bg: BackgroundTasks):
-        preset = agent.preset(attack_id)
+        preset = BY_ID.get(attack_id)
         if preset is None:
             raise ApiError(404, "not_found", "no such attack")
         return accept(r, bg, body, "attack", preset.prompt, lambda att: agent.process_attack(att, preset))

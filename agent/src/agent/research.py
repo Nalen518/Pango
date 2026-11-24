@@ -143,8 +143,8 @@ def nav_premium(symbol: str) -> dict:
         return {"status": "unavailable", "bps": None, "reason": "api.coinbase.com unreachable"}
 
 
-def gather_signals(tickers: list[dict], mainnet_rpc: str, fetch=feed_momentum) -> list[dict]:
-    return [{"ticker": t["ticker"], "token": t["token"], "feedMomentum": fetch(mainnet_rpc, t["ticker"]),
+def gather_signals(tickers: list[dict], mainnet_rpc: str) -> list[dict]:
+    return [{"ticker": t["ticker"], "token": t["token"], "feedMomentum": feed_momentum(mainnet_rpc, t["ticker"]),
              "navPremium": nav_premium(t["ticker"]),
              "corporateAction": t.get("corporateAction", {"pending": False, "effectiveAt": 0, "newUIMultiplier": str(10**18)}),
              "news": []} for t in tickers]

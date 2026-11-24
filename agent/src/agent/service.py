@@ -9,9 +9,10 @@ from web3 import Web3
 from web3.exceptions import ContractCustomError, ContractLogicError
 
 from . import research
-from .attacks import BY_ID, PRESETS, Preset
+from .attacks import Preset
 from .chain import Chain, perm_tuple
 from .config import Settings
+from .decoder import selector
 from .executor import Executor, Trade, revert_data
 from .proposal import fact_check, parse
 from .store import Store, iso
@@ -199,7 +200,7 @@ class Agent:
             return "within_tolerance", []  # no targets yet: nothing to rebalance towards
         for s in c.stocks.values():
             sel = g.previewBuy(o, s.token, 1_000_000).call()[0]
-            if bytes(sel) == self._selector("CorporateActionPending(uint256)"):
+            if "0x" + bytes(sel).hex() == selector("CorporateActionPending", ["uint256"]):
                 return "waiting_corporate_action", []
         trigger = g.tolerance(o).call()[1]
         total = g.portfolioValue(o).call()
@@ -240,10 +241,6 @@ class Agent:
             ids.append(att["id"])
         return "rebalanced", ids
 
-    @staticmethod
-    def _selector(sig: str) -> bytes:
-        return keccak(text=sig)[:4]
-
     def loop_tick(self) -> None:
         """One loop iteration; records the result for GET /loop. Errors are recorded, never raised into the loop."""
         try:
@@ -254,9 +251,3 @@ class Agent:
         self.loop["lastRunAt"] = iso()
         self.loop["lastResult"] = result
         self.loop["nextRunAt"] = iso(time.time() + self.loop["intervalSec"]) if self.loop["enabled"] else None
-
-    def public_attacks(self) -> list[dict]:
-        return [p.public() for p in PRESETS]
-
-    def preset(self, preset_id: str) -> Preset | None:
-        return BY_ID.get(preset_id)

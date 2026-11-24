@@ -204,6 +204,12 @@ contract PangoGuard is Ownable2Step, ReentrancyGuard {
         router = router_;
     }
 
+    /// The admin can change the router but must never give the role up: with no admin a broken router could never be
+    /// replaced. Reverts with OZ's own OwnableInvalidOwner, so the ABI gains no new error.
+    function renounceOwnership() public override onlyOwner {
+        revert OwnableInvalidOwner(address(0));
+    }
+
     // =====================================================================================
     // Agent of an account
     // =====================================================================================
