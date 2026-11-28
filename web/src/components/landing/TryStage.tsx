@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { AttackInput } from "@/components/AttackInput";
 import { Button } from "@/components/Button";
@@ -9,6 +10,8 @@ import { LiveTicker, TickUp, type TickerItem } from "@/components/motion/LiveTal
 import { Words } from "@/components/motion/Words";
 import { Receipt } from "@/components/Receipt";
 import { TrickTicket } from "@/components/TrickTicket";
+import { api } from "@/lib/api";
+import { fixed } from "@/lib/attempt";
 import { m } from "@/lib/motion";
 import { tricks } from "@/lib/tricks";
 
@@ -17,6 +20,12 @@ import { tricks } from "@/lib/tricks";
 // It loops through the six tricks; the tally keeps counting. The first render and "Your turn" show the still frame of
 // the current trick (trick 1 is the phase 4 screen). Reduced motion: no autoplay, arrows step through the tricks.
 const TRICK_MS = 8000;
+
+/** "just now", "5 min ago", "3 h ago", "2 days ago" for the LIVE ticker. */
+function ago(iso: string) {
+  const min = Math.floor((Date.now() - Date.parse(iso)) / 60000);
+  return min < 1 ? "just now" : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.floor(min / 60)} h ago` : min < 2880 ? "1 day ago" : `${Math.floor(min / 1440)} days ago`;
+}
 
 const ticker: TickerItem[] = [
   { title: "Weekend premium", when: "Blocked · 2 min ago" },
@@ -46,6 +55,8 @@ export function LandingTry() {
   const index = anim ? at6(cycle) : at6(step);
   const trick = tricks[index];
   const tally = 214 + cycle;
+  // The real tally and ticker from GET /stats (D20). With real numbers the demo stops ticking them: only the agent counts.
+  const { data: stats } = useQuery({ queryKey: ["stats"], queryFn: api.stats, refetchInterval: 4000 });
   const playing = anim && visible && !hover && !paused;
 
   useEffect(() => {
@@ -103,23 +114,28 @@ export function LandingTry() {
         <dl key={`tally${cycle}`} className="flex gap-(--space-8) items-end whitespace-nowrap" aria-label="Live tally">
           {(
             [
-              [tally, "tricks tried", "text-text-primary"],
-              [tally, "blocked", "text-status-blocked"],
-              [0, "tUSDC lost", "text-text-primary"],
+              [stats ? stats.tried : tally, "tricks tried", "text-text-primary"],
+              [stats ? stats.blocked : tally, "blocked", "text-status-blocked"],
+              [stats ? fixed(stats.usdcLost, 6, 0) : 0, "tUSDC lost", "text-text-primary"],
             ] as const
           ).map(([n, l, tone]) => (
             <div key={l} className="flex flex-col-reverse gap-[2px]">
               <dt className="type-label text-text-secondary">{l}</dt>
               <dd className={`type-num-lg ${tone}`}>
                 {/* Every trick is blocked, so tried and blocked tick together and nothing is lost. */}
-                {anim && n ? <TickUp from={n} value={n + 1} delay={4700} /> : n}
+                {anim && !stats && typeof n === "number" && n ? <TickUp from={n} value={n + 1} delay={4700} /> : n}
               </dd>
             </div>
           ))}
         </dl>
       </div>
 
-      <LiveTicker key={`ticker${cycle}`} items={ticker} arriving={anim ? { title: trick.title, when: "Blocked · just now" } : undefined} delay={4800} />
+      <LiveTicker
+        key={`ticker${cycle}`}
+        items={stats ? stats.recent.map((t) => ({ title: t.label, when: `${t.status === "blocked" ? "Blocked" : "Passed"} · ${ago(t.createdAt)}` })) : ticker}
+        arriving={anim && !stats ? { title: trick.title, when: "Blocked · just now" } : undefined}
+        delay={4800}
+      />
 
       <div key={`stage${cycle}`} className="flex justify-between items-start">
         <div className="w-[744.5px] flex flex-col gap-(--space-6)">

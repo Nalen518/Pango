@@ -20,6 +20,8 @@ export type ReceiptData = {
   wallet: ReceiptRow[];
   proof?: { label: "proof" | "pending"; hash: string; href?: string };
   next: string;
+  /** A real attempt from the agent: drops the "sample" label. */
+  live?: boolean;
 };
 
 const stamps: Record<
@@ -109,7 +111,7 @@ export function Receipt({ data, showMascot = true, printing, print }: { data: Re
             receipt {data.id} · {data.date} {data.time} UTC
           </p>
           <p className={`type-num-sm text-text-secondary ${head[2].className}`} style={head[2].style}>
-            Base Sepolia test network · {data.mode} · sample
+            Base Sepolia test network · {data.mode}{data.live ? "" : " · sample"}
           </p>
         </header>
         <Rule line={line} i={3} />

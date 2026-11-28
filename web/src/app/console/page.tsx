@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { ConsoleView, consoleStates, type ConsoleState } from "./ConsoleView";
+import { LiveConsole } from "./LiveConsole";
 
-// Console (Figma page 54:1179). shortcut: ?state= and ?role= pick a static frame until phase 5 wires live data.
+// Console (Figma page 54:1179). Live from the agent by default; ?state= still shows a static Figma frame.
 export default function ConsolePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
     <Suspense fallback={null}>
@@ -12,7 +13,7 @@ export default function ConsolePage({ searchParams }: { searchParams: Promise<Re
 
 async function Resolved({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
-  const state = (consoleStates as readonly string[]).includes(String(q.state)) ? (q.state as ConsoleState) : "blocked";
   const role = q.role === "owner" ? "owner" : "visitor";
-  return <ConsoleView state={state} role={role} />;
+  if (!(consoleStates as readonly string[]).includes(String(q.state))) return <LiveConsole role={role} />;
+  return <ConsoleView state={q.state as ConsoleState} role={role} />;
 }

@@ -2,9 +2,10 @@ import { AppShell, type Role } from "@/components/AppShell";
 import { Chip } from "@/components/Chip";
 import { Mark, type MarkKind } from "@/components/Mark";
 import { Receipt } from "@/components/Receipt";
-import { SidePanel } from "@/components/SidePanel";
+import { SidePanel, type SidePanelData } from "@/components/SidePanel";
+import type { ReactNode } from "react";
 import { sampleReceipts, samplePanels } from "@/lib/sample";
-import { ConsoleInput, ConsoleProvider, ConsoleTricks, ModeSwitch } from "./ConsoleControls";
+import { ConsoleInput, ConsoleProvider, ConsoleTricks, ModeSwitch, type SendHandler } from "./ConsoleControls";
 
 // The seven Console frames (Figma 54:606, 62:553 … 62:3046). Static until phase 5.
 export const consoleStates = ["idle", "running", "blocked", "executed", "rate-limited", "paused"] as const;
@@ -13,12 +14,15 @@ export type ConsoleState = (typeof consoleStates)[number];
 const [executedReceipt, blockedReceipt] = sampleReceipts;
 const panel = (name: string) => samplePanels.find((p) => p.state === name)!.data;
 
-type View = {
+export type View = {
   mode: "trick" | "ask";
   bubble: string[];
   working?: boolean;
   verdict?: [MarkKind, string];
-  chips?: [string, string];
+  /** Time over Pango's reply, HH:MM UTC; null hides it (live, before anything was sent). Frames default to 03:14. */
+  time?: string | null;
+  /** [proof chip, mode chip]; the proof chip links to the transaction when there is one. */
+  chips?: [string, string, string?];
   menu: "shown" | "hidden" | "dimmed";
   result: "slot" | "printing" | "full" | "none";
   receipt?: typeof blockedReceipt;
@@ -79,11 +83,27 @@ const views: Record<ConsoleState, View> = {
   },
 };
 
+/** The seven Figma frames, static (?state=). The live Console renders the same layout from agent data. */
 export function ConsoleView({ state, role }: { state: ConsoleState; role: Role }) {
   const v = views[state];
+  return (
+    <ConsoleLayout
+      view={v}
+      role={role}
+      panel={panel(v.panel)}
+      input={{ status: state === "paused" ? "paused" : state === "rate-limited" ? "rate-limited" : "ready", retryIn: 24, helper: v.working ? "Pango is working on it. One try every 30 s." : undefined }}
+    />
+  );
+}
+
+export type InputState = { status: "ready" | "paused" | "rate-limited"; retryIn?: number; helper?: string; onSend?: SendHandler };
+export const idleView = views.idle;
+export const samplePanel = panel;
+
+export function ConsoleLayout({ view: v, role, panel: side, input, notice, receiptKey }: { view: View; role: Role; panel: SidePanelData; input: InputState; notice?: ReactNode; receiptKey?: string }) {
   const wide = v.result === "none";
   return (
-    <AppShell tab="console" role={role} panel={<SidePanel {...panel(v.panel)} />}>
+    <AppShell tab="console" role={role} panel={<SidePanel {...side} />}>
       <ConsoleProvider initialMode={v.mode}>
       <div className="flex flex-col gap-(--space-8) px-[56px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
@@ -91,17 +111,14 @@ export function ConsoleView({ state, role }: { state: ConsoleState; role: Role }
           <p className="type-body-lg text-text-secondary">Whatever Pango is talked into, the guard checks the trade. Every try prints a receipt.</p>
         </header>
         <ModeSwitch />
-        <ConsoleInput
-          status={state === "paused" ? "paused" : state === "rate-limited" ? "rate-limited" : "ready"}
-          retryIn={24}
-          helper={v.working ? "Pango is working on it. One try every 30 s." : undefined}
-        />
+        {notice}
+        <ConsoleInput {...input} />
         <section className="flex gap-(--space-8) items-start" aria-label="Latest result">
           <div className={`flex flex-col gap-(--space-4) pt-(--space-2) ${wide ? "flex-1" : "w-[576px]"}`}>
             <p className="flex gap-(--space-2) items-center">
               <Mark kind="pango" size={28} />
               <span className="type-body-strong text-text-primary">Pango</span>
-              <span className="type-num-sm text-text-secondary">03:14 UTC</span>
+              {v.time !== null && <span className="type-num-sm text-text-secondary">{v.time ?? "03:14"} UTC</span>}
             </p>
             <div className="flex flex-col gap-(--space-3) px-[20px] py-[18px] bg-bg-surface drop-shadow-card inset-shadow-highlight rounded-[20px] rounded-tl-[4px]">
               {v.bubble.map((t) => (
@@ -119,7 +136,13 @@ export function ConsoleView({ state, role }: { state: ConsoleState; role: Role }
             )}
             {v.chips && (
               <p className="flex gap-(--space-2) items-start">
-                <Chip kind="proof">{v.chips[0]}</Chip>
+                {v.chips[2] ? (
+                  <a href={v.chips[2]} target="_blank" rel="noreferrer">
+                    <Chip kind="proof">{v.chips[0]}</Chip>
+                  </a>
+                ) : (
+                  <Chip kind="proof">{v.chips[0]}</Chip>
+                )}
                 <Chip kind="sample">{v.chips[1]}</Chip>
               </p>
             )}
@@ -133,7 +156,7 @@ export function ConsoleView({ state, role }: { state: ConsoleState; role: Role }
             </div>
           )}
           {(v.result === "full" || v.result === "printing") && v.receipt && (
-            <Receipt data={v.receipt} showMascot={false} printing={v.result === "printing"} print={v.result === "printing" ? undefined : "standalone"} />
+            <Receipt key={receiptKey} data={v.receipt} showMascot={false} printing={v.result === "printing"} print={v.result === "printing" ? undefined : "standalone"} />
           )}
         </section>
       </div>
