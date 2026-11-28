@@ -23,3 +23,7 @@ contracts/broadcast/*/31337/
 # agent local database
 agent/pango.db
 *.db
+# forge broadcast: keep only deployment run-latest.json (the seed record names the demo owner)
+contracts/broadcast/*/84532/dry-run/
+contracts/broadcast/*/84532/run-[0-9]*.json
+contracts/broadcast/Seed.s.sol/

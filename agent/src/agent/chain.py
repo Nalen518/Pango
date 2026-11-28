@@ -53,7 +53,7 @@ def perm_tuple(d: dict) -> tuple:
     """A SpendPermission as the app posts it (JSON) -> the ABI tuple, with checksummed addresses and integer amounts."""
     cs = Web3.to_checksum_address
     return (cs(d["account"]), cs(d["spender"]), cs(d["token"]), int(d["allowance"]), int(d["period"]), int(d["start"]),
-            int(d["end"]), int(d["salt"]), bytes.fromhex(str(d.get("extraData") or "0x")[2:]))
+            int(d["end"]), int(str(d["salt"]), 16 if str(d["salt"]).startswith("0x") else 10), bytes.fromhex(str(d.get("extraData") or "0x")[2:]))
 
 
 class ChainGuardError(RuntimeError):

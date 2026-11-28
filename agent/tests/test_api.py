@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from web3.exceptions import TimeExhausted
 
 from agent.api import create_app
-from agent.chain import Stock
+from agent.chain import Stock, perm_tuple
 from agent.config import PROOF_GAS_LIMIT, Settings
 from agent.executor import Executor, Trade
 from agent.proposal import parse
@@ -178,6 +178,22 @@ def test_permissions_endpoint_rejects_other_accounts_and_malformed_bodies(api):
     assert r.status_code == 400  # not our guard
     r = c.post("/permissions", json={**perm, "signature": "nothex"}, headers={"X-Forwarded-For": "6.6.6.8"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_input"
+
+
+def test_permissions_accept_what_the_base_account_sdk_sends(api):
+    """Hex salt (getRandomHexString), a long smart-wallet signature, and one post per token without hitting the limit."""
+    c, _, _ = api
+    perm = {"account": OWNER, "spender": GUARD, "token": USDC, "allowance": "300000000", "period": 86400, "start": 0,
+            "end": 2**48 - 1, "salt": "0x" + "ab" * 32, "extraData": "0x", "signature": "0x" + "11" * 2000}
+
+    def post(**kw):
+        return c.post("/permissions", json={**perm, **kw}, headers={"X-Forwarded-For": "5.5.5.5"})
+    # 503 = it passed every check and only then found this fake chain has no agent key
+    assert post().status_code == 503
+    assert post(token=NVDA, allowance="500000000000000000").status_code == 503  # the next token is not held back
+    assert post().status_code == 429  # the same token again is
+    t = perm_tuple(perm)
+    assert t[7] == int("ab" * 32, 16) and perm_tuple({**perm, "salt": "007"})[7] == 7
 
 
 # ------------------------------------------------------------------ store: permissions and claims

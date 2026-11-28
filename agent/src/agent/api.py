@@ -61,9 +61,9 @@ class SpendPermissionBody(BaseModel):
     period: int = Field(ge=1)
     start: int = Field(ge=0)
     end: int = Field(ge=0)
-    salt: str = Field(pattern=r"^\d{1,78}$")
+    salt: str = Field(pattern=r"^(\d{1,78}|0x[0-9a-fA-F]{1,64})$")  # the Base Account SDK sends hex
     extraData: str = Field(default="0x", pattern=r"^0x([0-9a-fA-F]{2}){0,256}$")
-    signature: str = Field(pattern=r"^0x([0-9a-fA-F]{2}){1,1024}$")
+    signature: str = Field(pattern=r"^0x([0-9a-fA-F]{2}){1,4096}$")  # smart-wallet signatures (ERC-6492 wrapped) are long
 
 
 class LoopBody(BaseModel):
@@ -125,8 +125,8 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
         fwd = r.headers.get("x-forwarded-for")
         return fwd.split(",")[-1].strip() if fwd else (r.client.host if r.client else "?")
 
-    def rate_limit(r: Request) -> None:
-        ip, now = client_ip(r), clock()
+    def rate_limit(r: Request, bucket: str = "") -> None:
+        ip, now = f"{client_ip(r)}|{bucket}", clock()
         with seen_lock:
             for k in [k for k, t in seen.items() if now - t >= RATE_SECONDS]:  # forget finished waits: memory stays bounded
                 del seen[k]
@@ -205,7 +205,7 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
     def post_permission(body: SpendPermissionBody, r: Request):
         """The app posts the spend permission the owner signed; the agent has the SpendPermissionManager approve it and
         keeps the struct to pass to the guard (D31)."""
-        rate_limit(r)
+        rate_limit(r, body.token.lower())  # per token: the app posts one permission for tUSDC and one per stock
         perm = body.model_dump(exclude={"signature"})
         try:
             token = agent.accept_permission(perm, body.signature)
