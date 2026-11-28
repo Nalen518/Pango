@@ -1,7 +1,8 @@
 import { Suspense } from "react";
+import { LivePortfolio } from "./LivePortfolio";
 import { PortfolioView } from "./PortfolioView";
 
-// shortcut: ?role= and ?state=waiting pick a static frame until phase 5 reads GET /loop.
+// Live from the chain by default. ?state=drifted|waiting shows a static Figma frame; ?role= and ?account= as elsewhere.
 type Q = Promise<Record<string, string | string[] | undefined>>;
 
 export default function PortfolioPage({ searchParams }: { searchParams: Q }) {
@@ -14,5 +15,7 @@ export default function PortfolioPage({ searchParams }: { searchParams: Q }) {
 
 async function Resolved({ searchParams }: { searchParams: Q }) {
   const q = await searchParams;
-  return <PortfolioView role={q.role === "owner" ? "owner" : "visitor"} state={q.state === "waiting" ? "waiting" : "drifted"} />;
+  const role = q.role === "owner" ? "owner" : "visitor";
+  if (q.state !== "drifted" && q.state !== "waiting") return <LivePortfolio role={role} account={typeof q.account === "string" ? q.account : undefined} />;
+  return <PortfolioView role={role} state={q.state} />;
 }

@@ -14,6 +14,6 @@ export default function ConsolePage({ searchParams }: { searchParams: Promise<Re
 async function Resolved({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
   const role = q.role === "owner" ? "owner" : "visitor";
-  if (!(consoleStates as readonly string[]).includes(String(q.state))) return <LiveConsole role={role} />;
+  if (!(consoleStates as readonly string[]).includes(String(q.state))) return <LiveConsole role={role} account={typeof q.account === "string" ? q.account : undefined} />;
   return <ConsoleView state={q.state as ConsoleState} role={role} />;
 }

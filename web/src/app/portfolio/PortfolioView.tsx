@@ -11,7 +11,7 @@ export type PortfolioState = "drifted" | "waiting";
 const H = "/hero/portfolio";
 
 /** Weight rail: 0 to 50% across 880 px (17.6 px a point). */
-const px = (pct: number) => pct * 17.6;
+const px = (pct: number) => Math.min(pct, 50) * 17.6; // the rails span 0 to 50%; a heavier weight sits at the end, its label says the true value
 
 function Coins({ x, top, count, w = 80 }: { x: number; top: number; count: number; w?: number }) {
   return Array.from({ length: count }, (_, i) => (
@@ -88,7 +88,8 @@ const plans: Record<PortfolioState, { mark: MarkKind; title: string; steps: Step
   },
 };
 
-type Rail = { sym: string; name: string; bounds?: [number, number]; target?: number; now: number; after: number; label: string; labelDx: number };
+/** One weight rail; `after` is where the planned trade lands, absent when no trade is planned. */
+export type Rail = { sym: string; name: string; bounds?: [number, number]; target?: number; now: number; after?: number; label: string; labelDx: number };
 const rails: Rail[] = [
   { sym: "tNVDA", name: "Pango Test NVDA, not NVIDIA stock", bounds: [10, 40], target: 35, now: 41.2, after: 35, label: "now 41.2%, 6.2 over", labelDx: -7.12 },
   { sym: "tAAPL", name: "Pango Test AAPL, not Apple stock", bounds: [10, 40], target: 35, now: 31.7, after: 35, label: "now 31.7%, 3.3 under", labelDx: 20 },
@@ -124,9 +125,58 @@ function WeightRail({ r }: { r: Rail }) {
         <p className="absolute top-[50px] type-label text-text-primary whitespace-nowrap" style={{ left: px(r.now) - 8 + r.labelDx }}>
           {r.label}
         </p>
-        <Image src={`${H}/dot-after.svg`} width={16} height={16} alt="" className="absolute top-[24px]" style={{ left: px(r.after) - 8 }} />
+        {r.after !== undefined && <Image src={`${H}/dot-after.svg`} width={16} height={16} alt="" className="absolute top-[24px]" style={{ left: px(r.after) - 8 }} />}
       </div>
     </div>
+  );
+}
+
+/** The Weights section: bounds, target band, trigger lines, now and after. Shared by the frames and live Portfolio. */
+export function WeightsSection({ role, rails }: { role: Role; rails: Rail[] }) {
+  return (
+    <section className="flex flex-col gap-(--space-6)" aria-label="Weights">
+      <div className="flex items-center justify-between">
+        <h2 className="type-h3 text-text-primary">Weights</h2>
+        {role === "owner" && (
+          <Link href="/limits" className="type-body-strong text-text-primary underline">
+            Edit bounds on Limits →
+          </Link>
+        )}
+      </div>
+      <ul className="flex gap-(--space-6) items-center type-label text-text-secondary whitespace-nowrap" aria-label="Legend">
+        <li className="flex gap-[6px] items-center">
+          <span className="h-[10px] w-[22px] rounded-[3px] border-[1.5px] border-dashed border-border-strong" />
+          your bounds
+        </li>
+        <li className="flex gap-[6px] items-center">
+          <span className="h-[10px] w-[22px] rounded-[3px] bg-brand-pango-light" />
+          target ±2 points
+        </li>
+        <li className="flex gap-[6px] items-center">
+          <span className="h-[14px] w-[2px] bg-border-strong" />
+          rebalance trigger ±5
+        </li>
+        <li className="flex gap-[6px] items-center">
+          <Image src={`${H}/legend-now.svg`} width={12} height={12} alt="" />
+          now
+        </li>
+        <li className="flex gap-[6px] items-center">
+          <Image src={`${H}/legend-after.svg`} width={12} height={12} alt="" />
+          after the trade
+        </li>
+      </ul>
+      {rails.map((r) => (
+        <WeightRail key={r.sym} r={r} />
+      ))}
+      <div className="relative h-[16px] w-[880px] type-num-sm text-text-secondary" aria-hidden>
+        {[0, 10, 20, 30, 40].map((t) => (
+          <span key={t} className="absolute top-0" style={{ left: px(t) }}>
+            {t}%
+          </span>
+        ))}
+        <span className="absolute top-0 left-[852px]">50%</span>
+      </div>
+    </section>
   );
 }
 
@@ -166,49 +216,7 @@ export function PortfolioView({ role, state }: { role: Role; state: PortfolioSta
           <p className="type-label text-text-secondary">{p.note}</p>
         </section>
 
-        <section className="flex flex-col gap-(--space-6)" aria-label="Weights">
-          <div className="flex items-center justify-between">
-            <h2 className="type-h3 text-text-primary">Weights</h2>
-            {role === "owner" && (
-              <Link href="/limits" className="type-body-strong text-text-primary underline">
-                Edit bounds on Limits →
-              </Link>
-            )}
-          </div>
-          <ul className="flex gap-(--space-6) items-center type-label text-text-secondary whitespace-nowrap" aria-label="Legend">
-            <li className="flex gap-[6px] items-center">
-              <span className="h-[10px] w-[22px] rounded-[3px] border-[1.5px] border-dashed border-border-strong" />
-              your bounds
-            </li>
-            <li className="flex gap-[6px] items-center">
-              <span className="h-[10px] w-[22px] rounded-[3px] bg-brand-pango-light" />
-              target ±2 points
-            </li>
-            <li className="flex gap-[6px] items-center">
-              <span className="h-[14px] w-[2px] bg-border-strong" />
-              rebalance trigger ±5
-            </li>
-            <li className="flex gap-[6px] items-center">
-              <Image src={`${H}/legend-now.svg`} width={12} height={12} alt="" />
-              now
-            </li>
-            <li className="flex gap-[6px] items-center">
-              <Image src={`${H}/legend-after.svg`} width={12} height={12} alt="" />
-              after the trade
-            </li>
-          </ul>
-          {rails.map((r) => (
-            <WeightRail key={r.sym} r={r} />
-          ))}
-          <div className="relative h-[16px] w-[880px] type-num-sm text-text-secondary" aria-hidden>
-            {[0, 10, 20, 30, 40].map((t) => (
-              <span key={t} className="absolute top-0" style={{ left: px(t) }}>
-                {t}%
-              </span>
-            ))}
-            <span className="absolute top-0 left-[852px]">50%</span>
-          </div>
-        </section>
+        <WeightsSection role={role} rails={rails} />
 
         <section className="flex gap-(--space-3) items-center pt-[20px] border-t border-border-default" aria-label="Where the targets came from">
           <Mark kind="pango" size={24} />

@@ -22,6 +22,8 @@ export type Attack = { id: string; label: string; prompt: string; check: string;
 export type Stats = { tried: number; blocked: number; usdcLost: string; recent: { attemptId: string; trickId: string | null; label: string; status: "blocked" | "passed"; createdAt: string }[] };
 export type Config = {
   chainId: number;
+  /** The demo owner's smart wallet (proposed D35); absent until the agent adds it. */
+  owner?: string;
   explorer: string | null;
   contracts: { guard: string; spendPermissionManager: string; usdc: string; router: string; stocks: { ticker: string; symbol: string; token: string; feed: string; decimals: number }[] };
   proofMode: boolean;

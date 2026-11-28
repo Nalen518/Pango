@@ -7,9 +7,11 @@ import { Mark, type MarkKind } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
 import { PangoCapsule } from "@/components/PangoCapsule";
 import { PlateMeter } from "@/components/PlateMeter";
+import { fixed } from "@/lib/attempt";
+import type { Snapshot } from "@/lib/chain";
 
-// Limits (Figma 77:3 Owner, 77:492 Visitor, 95:413 Form error). Values from SAMPLE-DATA.
-// shortcut: the fields are static text until phase 5 wires the form, the checks and the batched wallet call.
+// Limits (Figma 77:3 Owner, 77:492 Visitor, 95:413 Form error). Values from SAMPLE-DATA, or the chain (F2, read only).
+// shortcut: the fields are static text until F3 wires the form, the checks and the wallet calls.
 // Discard already works: it drops the pending edits (and the error frame's bad values) back to the saved limits.
 export type LimitsState = "owner" | "visitor" | "error";
 
@@ -99,6 +101,39 @@ const meters: [used: number, limit: number, label: string, cap: string][] = [
   [150, 300, "Pulled from the wallet", "ceiling"],
 ];
 
+/** The live values by field label, plus the meters and the wallet ceiling line, from the chain snapshot. */
+function liveValues(s: Snapshot) {
+  const whole = (v: bigint) => fixed(v.toString(), 6, 0);
+  const c = s.stocks[0].cfg;
+  const [min, max] = s.stocks[0].bounds;
+  const n = (x: number) => String(x);
+  const usdcPerm = s.permissions[0];
+  const values: Record<string, string> = {
+    "Agent address": `${s.agent.slice(0, 6)}…${s.agent.slice(-4)}`,
+    "Most for one trade": whole(s.mandate[0]),
+    "Buys a day": whole(s.mandate[1]),
+    "Sells a day": whole(s.mandate[2]),
+    "Band when the price is fresh": n(c.bandBps / 100),
+    "Band when the price is old": n(c.staleBandBps / 100),
+    "Price counts as old after": n(c.maxStaleness / 3600),
+    "Stop trading after": n(c.hardStaleLimit / 3600),
+    "Share limit": fixed(c.maxShares.toString(), 18, 1),
+    "Weight range": `${min / 100} to ${max / 100}`,
+    "Split pause": n(c.corporateActionWindow / 3600),
+    "Close enough": n(s.tolerance[0] / 100),
+    "Rebalance when off by": n(s.tolerance[1] / 100),
+    "Wait between new targets": n(Number(s.targetsCooldown)),
+  };
+  const num = (v: bigint) => Number(whole(v));
+  const live: typeof meters = [
+    [num(s.spentToday), num(s.mandate[1]), "Bought today", "limit"],
+    [num(s.soldToday), num(s.mandate[2]), "Sold today", "limit"],
+    [num(usdcPerm.period?.spend ?? 0n), num(usdcPerm.allowance), "Pulled from the wallet", "ceiling"],
+  ];
+  const shares = fixed(s.permissions[1].allowance.toString(), 18, 1);
+  return { values, meters: live, ceiling: `${whole(usdcPerm.allowance)} tUSDC a day, plus ${shares} shares a day of each stock for sells` };
+}
+
 function Row({ f, state, discarded }: { f: Field; state: LimitsState; discarded: boolean }) {
   const error = state === "error" && !discarded ? f.error : undefined;
   const changed = state !== "visitor" && !discarded && f.edit !== undefined;
@@ -154,8 +189,10 @@ function GroupHead({ mark, title, intro }: { mark: MarkKind; title: string; intr
   );
 }
 
-export function LimitsView({ state }: { state: LimitsState }) {
+/** live: the chain snapshot (read only until F3); unlinked: live mode with no account known, so this is the sample. */
+export function LimitsView({ state, live, unlinked }: { state: LimitsState; live?: Snapshot; unlinked?: boolean }) {
   const role: Role = state === "visitor" ? "visitor" : "owner";
+  const v = live ? liveValues(live) : null;
   const [discarded, setDiscarded] = useState(false);
   return (
     <AppShell tab="limits" role={role} capsule={<PangoCapsule words="All clear" />}>
@@ -167,10 +204,11 @@ export function LimitsView({ state }: { state: LimitsState }) {
               ? "PangoGuard enforces these on every trade, whatever Pango is told. You are viewing a demo account, so only its owner can change them."
               : "PangoGuard enforces these on every trade, whatever Pango is told. Only your Base Account can change them."}
           </p>
+          {unlinked && <p className="type-label text-text-secondary">Sample data: the demo account is not connected yet.</p>}
         </header>
 
         <section className="flex items-end justify-between px-[40px] pt-[36px] pb-(--space-8) border border-border-default rounded-lg" aria-label="Used today">
-          {meters.map(([used, limit, label, cap]) => (
+          {(v?.meters ?? meters).map(([used, limit, label, cap]) => (
             <div key={label} className="flex flex-col gap-(--space-1) items-center">
               <div className="relative h-[150px] w-[260px]">
                 <PlateMeter plates={limit / PLATE} filled={Math.floor(used / PLATE)} />
@@ -189,7 +227,7 @@ export function LimitsView({ state }: { state: LimitsState }) {
           <section key={g.title} className="flex flex-col" aria-label={g.title}>
             <GroupHead mark={g.mark} title={g.title} intro={g.intro} />
             {g.fields.map((f) => (
-              <Row key={f.label} f={f} state={state} discarded={discarded} />
+              <Row key={f.label} f={v ? { ...f, value: v.values[f.label] ?? f.value } : f} state={state} discarded={discarded} />
             ))}
           </section>
         ))}
@@ -197,7 +235,7 @@ export function LimitsView({ state }: { state: LimitsState }) {
         <section className="flex flex-col" aria-label="Wallet ceiling">
           <GroupHead mark="allowance" title="Wallet ceiling" intro="An outer cap set in your wallet, not here. Changing it asks for a new spend permission." />
           <div className="flex gap-(--space-4) items-center py-[14px]">
-            <p className="flex-1 type-body-strong text-text-primary">300 tUSDC a day, plus 0.5 shares a day of each stock for sells</p>
+            <p className="flex-1 type-body-strong text-text-primary">{v?.ceiling ?? "300 tUSDC a day, plus 0.5 shares a day of each stock for sells"}</p>
             {role === "owner" && (
               <>
                 <Button variant="secondary">Change in wallet</Button>

@@ -1,7 +1,8 @@
 import { Suspense } from "react";
+import { LiveLimits } from "./LiveLimits";
 import { LimitsView, type LimitsState } from "./LimitsView";
 
-// shortcut: ?state=visitor|error picks a static frame until phase 5 reads the connected account and the form.
+// Live from the chain by default (read only until F3). ?state=owner|visitor|error shows a static Figma frame.
 type Q = Promise<Record<string, string | string[] | undefined>>;
 
 export default function LimitsPage({ searchParams }: { searchParams: Q }) {
@@ -14,6 +15,6 @@ export default function LimitsPage({ searchParams }: { searchParams: Q }) {
 
 async function Resolved({ searchParams }: { searchParams: Q }) {
   const q = await searchParams;
-  const state: LimitsState = q.state === "visitor" || q.state === "error" ? q.state : "owner";
-  return <LimitsView state={state} />;
+  if (q.state !== "owner" && q.state !== "visitor" && q.state !== "error") return <LiveLimits account={typeof q.account === "string" ? q.account : undefined} />;
+  return <LimitsView state={q.state as LimitsState} />;
 }

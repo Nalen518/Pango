@@ -4,14 +4,16 @@ import { useEffect, useState } from "react";
 import type { Role } from "@/components/AppShell";
 import { Notice } from "@/components/Notice";
 import { api, ApiError, terminal, type Attempt } from "@/lib/api";
+import { sidePanel } from "@/lib/account";
 import { reply, resultOf, toReceipt, toStub } from "@/lib/attempt";
+import { useShownAccount, useSnapshot } from "@/lib/useAccount";
 import { stateGroups } from "@/lib/states";
 import type { StubData } from "@/components/ReceiptStub";
 import { ConsoleLayout, idleView, samplePanel, type View } from "./ConsoleView";
 import type { SendHandler } from "./ConsoleControls";
 
 // The live Console (F1): sends to the agent, polls the attempt until the guard has answered, prints its receipt.
-// shortcut: the side panel's wallet rows and pose stay sample until F2 reads the chain; its receipts are live.
+// The side panel reads the shown account from the chain (F2); without one it keeps the sample wallet rows.
 const card = (code: string) => stateGroups.flatMap((g) => g.cards).find((c) => c.code === code)!;
 const modeChip: Record<Attempt["mode"], string> = { proof: "Proof mode", live: "Live", simulated: "Checked only" };
 
@@ -32,7 +34,7 @@ function viewOf(a: Attempt): View {
   };
 }
 
-export function LiveConsole({ role }: { role: Role }) {
+export function LiveConsole({ role, account: override }: { role: Role; account?: string }) {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [retryUntil, setRetryUntil] = useState(0);
   const [now, setNow] = useState(0);
@@ -86,12 +88,16 @@ export function LiveConsole({ role }: { role: Role }) {
   const retryIn = retryUntil ? Math.max(1, Math.ceil((retryUntil - now) / 1000)) : 0;
   const stubs = (list.data?.items.map(toStub).filter(Boolean) as StubData[] | undefined)?.slice(0, 3);
   const base = samplePanel("Walking");
+  const snap = useSnapshot(useShownAccount(override)).data;
+  // The newest attempt that reached the guard decides Curled (§5); refused ones never reached it.
+  const newest = list.data?.items.find((x) => resultOf(x));
+  const lastBlocked = !!newest && (resultOf(newest) === "blocked" || resultOf(newest) === "checked");
 
   return (
     <ConsoleLayout
       view={a ? viewOf(a) : { ...idleView, time: null }}
       role={role}
-      panel={"stubs" in base ? { ...base, stubs: stubs ?? [] } : base}
+      panel={snap ? sidePanel(snap, lastBlocked, stubs ?? []) : "stubs" in base ? { ...base, stubs: stubs ?? [] } : base}
       notice={notice}
       receiptKey={a ? `${a.id}:${resultOf(a)}` : undefined}
       input={{

@@ -9,9 +9,11 @@ import { CloseOnEscape } from "@/components/motion/CloseOnEscape";
 import { OwnerFlow } from "@/components/OwnerFlow";
 import { PangoCapsule } from "@/components/PangoCapsule";
 
-// Overview (Figma 82:668 Visitor, 85:943 Owner, 111:1289 allowance used up, 111:1642 permission expired). Static until phase 5.
-export const overviewStates = ["normal", "used-up", "expired"] as const;
-export type OverviewState = (typeof overviewStates)[number];
+import { sampleOverview, type OverviewData, type OverviewState } from "./overviewData";
+export { overviewStates, type OverviewState } from "./overviewData";
+
+// Overview (Figma 82:668 Visitor, 85:943 Owner, 111:1289 allowance used up, 111:1642 permission expired).
+// Draws an OverviewData: the sample frames (?state=) or the chain snapshot (LiveOverview).
 
 const H = "/hero/overview";
 
@@ -44,23 +46,23 @@ function CoinStack({ x, label, value, sub, coins }: { x: number; label: string; 
   );
 }
 
-function Hero({ owner, pull }: { owner: boolean; pull: [MarkKind, string] }) {
+function Hero({ owner, d }: { owner: boolean; d: OverviewData }) {
   return (
-    <div className="relative h-[480px] w-[1200px]" role="img" aria-label="Your wallet holds 500.00 tUSDC. PangoGuard holds 0.00. Every trade goes out through the gate to the test swap pool and comes straight back.">
+    <div className="relative h-[480px] w-[1200px]" role="img" aria-label={`Your wallet holds ${d.total} tUSDC. PangoGuard holds ${d.guardHolds}. Every trade goes out through the gate to the test swap pool and comes straight back.`}>
       <Image src={`${H}/ground.svg`} width={1100} height={70} alt="" className="absolute left-[40px] top-[360px]" />
       <Image src={`${H}/trade-path.svg`} width={560} height={120} alt="" className="absolute left-[430px] top-[170px]" />
       <Image src={`${H}/wallet.svg`} width={330} height={230} alt="" className="absolute left-[90px] top-[130px]" />
       <p className="absolute left-[168px] top-[432px] type-label-mono text-text-primary">{owner ? "Your Base Account" : "Rina’s Base Account"}</p>
-      <CoinStack x={110} label="tNVDA" value="175.00" sub="0.9594 sh" coins={7} />
-      <CoinStack x={206} label="tAAPL" value="175.00" sub="0.7572 sh" coins={7} />
-      <CoinStack x={302} label="tUSDC" value="150.00" sub="test dollars" coins={6} />
-      <p className="absolute left-[90px] top-[20px] type-num-display text-text-primary">500.00</p>
+      {d.stacks.map((c, i) => (
+        <CoinStack key={c.label} x={110 + 96 * i} {...c} />
+      ))}
+      <p className="absolute left-[90px] top-[20px] type-num-display text-text-primary">{d.total}</p>
       <p className="absolute left-[92px] top-[84px] type-label text-text-secondary">tUSDC in the wallet, all of it</p>
       <Image src={`${H}/guard-gate.svg`} width={200} height={250} alt="" className="absolute left-[640px] top-[110px]" />
       <p className="absolute left-[690px] top-[432px] type-label-mono text-text-primary">PANGOGUARD</p>
       <div className="absolute left-[694.67px] top-[70px] h-[72.358px] w-[211.197px] flex items-center justify-center">
         <p className="rotate-6 type-stamp text-text-primary px-(--space-3) py-[6px] border-[2.5px] border-dashed border-border-strong rounded-sm whitespace-nowrap">
-          HOLDS 0.00
+          HOLDS {d.guardHolds}
         </p>
       </div>
       <Image src={`${H}/pool.svg`} width={150} height={90} alt="" className="absolute left-[960px] top-[250px]" />
@@ -69,19 +71,14 @@ function Hero({ owner, pull }: { owner: boolean; pull: [MarkKind, string] }) {
       <div className="absolute left-[930px] top-[24px] w-[300px] flex flex-col gap-[6px]">
         <p className="type-body text-text-primary">Every trade goes out through the gate and comes straight back, in one transaction. Nothing stays behind.</p>
         <p className="flex gap-[6px] items-center type-label text-text-secondary whitespace-nowrap">
-          <Mark kind={pull[0]} size={18} />
-          {pull[1]}
+          <Mark kind={d.pull[0]} size={18} />
+          {d.pull[1]}
         </p>
       </div>
     </div>
   );
 }
 
-const holdings = [
-  ["tNVDA", "Pango Test NVDA, not NVIDIA stock", ["0.9594", "shares"], "182.40", "182.40", ["±1%", "buy up to 184.22"], "4 min", "none", ["175.00", "35%"]],
-  ["tAAPL", "Pango Test AAPL, not Apple stock", ["0.7572", "shares"], "231.10", "231.10", ["±1%", "buy up to 233.41"], "4 min", "none", ["175.00", "35%"]],
-  ["tUSDC", "test dollars", ["150.00"], "1.00", "n/a", ["n/a"], "n/a", "n/a", ["150.00", "30%"]],
-] as const;
 const cols = ["Stock", "Shares", "Reference", "Pool", "Fair band", "Price age", "Split", "Value"];
 const widths = ["w-[268px]", "w-[120px]", "w-[90px]", "w-[80px]", "w-[110px]", "w-[80px]", "w-[90px]", "w-[100px]"];
 
@@ -118,11 +115,6 @@ function Meter({ label, value, used }: { label: string; value: string; used: num
   );
 }
 
-const variants: Record<OverviewState, { capsule: string; ceiling: number; ceilingText: string; usdcPerm: [string, string]; pull: [MarkKind, string] }> = {
-  normal: { capsule: "All clear", ceiling: 0.5, ceilingText: "150 of 300 tUSDC", usdcPerm: ["tUSDC, up to 300 tUSDC a day", "active"], pull: ["allowance", "150 of 300 tUSDC it may pull today"] },
-  "used-up": { capsule: "Allowance used up", ceiling: 1, ceilingText: "150 of 150 tUSDC", usdcPerm: ["tUSDC, up to 150 tUSDC a day", "used up today"], pull: ["allowance", "0 of 150 tUSDC it may pull today"] },
-  expired: { capsule: "Permission expired", ceiling: 0.5, ceilingText: "150 of 300 tUSDC", usdcPerm: ["tUSDC, up to 300 tUSDC a day", "expired"], pull: ["allowance", "Nothing it may pull, the permission expired"] },
-};
 
 /** Confirm modals (Figma 78:3040 Revoke, 78:3242 Pause) over the owner Overview. */
 /** The confirm lives in the URL (?confirm=). The ghost button, a click on the dim layer and Escape all close it. */
@@ -138,34 +130,31 @@ function Confirm({ kind, closeHref }: { kind: "revoke" | "pause"; closeHref: str
   );
 }
 
-export function OverviewView({ role, state, confirm }: { role: Role; state: OverviewState; confirm?: "revoke" | "pause" }) {
+/** unlinked: live mode, but no account is known yet (no `owner` in /config), so this is the sample. */
+export function OverviewView({ role, state, confirm, data, unlinked }: { role: Role; state: OverviewState; confirm?: "revoke" | "pause"; data?: OverviewData; unlinked?: boolean }) {
   const owner = role === "owner";
-  const v = variants[state];
-  const perms: [string, string, string][] = [
-    [v.usdcPerm[0], "for buys", v.usdcPerm[1]],
-    ["tNVDA, up to 0.5 shares a day", "for sells", "active"],
-    ["tAAPL, up to 0.5 shares a day", "for sells", "active"],
-  ];
+  const d = data ?? sampleOverview(state);
   return (
-    <AppShell tab="overview" role={role} capsule={<PangoCapsule words={v.capsule} />}>
+    <AppShell tab="overview" role={role} capsule={<PangoCapsule words={d.capsule} />}>
       <div className="flex flex-col gap-(--space-12) px-[120px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
           <h1 className="type-h1 text-text-primary">{owner ? "Your money never left your wallet." : "This account’s money never left its wallet."}</h1>
           <p className="type-body-lg text-text-secondary">
             Read live from Base Sepolia every few seconds. PangoGuard only touches money during a trade, then sends the result straight back.
           </p>
+          {unlinked && <p className="type-label text-text-secondary">Sample data: the demo account is not connected yet.</p>}
         </header>
 
-        {state === "used-up" && (
+        {d.notice === "used-up" && (
           <Notice
             mark="waiting"
             title="Your wallet allowance is used up for today."
-            happened="Pango pulled 150 of the 150 tUSDC you allowed today. Buys stop until it resets."
+            happened={`Pango pulled ${d.usedUp?.pulled} of the ${d.usedUp?.allowance} tUSDC you allowed today. Buys stop until it resets.`}
             next="Nothing to do. It resets at 00:00 UTC. To allow more, grant a higher wallet ceiling in Limits."
             money="Safe in your wallet. Sells still work within their own allowance."
           />
         )}
-        {state === "expired" && (
+        {d.notice === "expired" && (
           <Notice
             mark="unknown"
             title="Your spend permission has expired."
@@ -175,7 +164,7 @@ export function OverviewView({ role, state, confirm }: { role: Role; state: Over
           />
         )}
 
-        <Hero owner={owner} pull={v.pull} />
+        <Hero owner={owner} d={d} />
 
         <section className="flex flex-col gap-(--space-4)">
           <SectionHead title="Holdings" intro="Shares are counted the way a person counts them (balanceOfUI), so a split never makes a holding look different in value." />
@@ -188,7 +177,7 @@ export function OverviewView({ role, state, confirm }: { role: Role; state: Over
                 </div>
               ))}
             </div>
-            {holdings.map(([sym, name, ...rest]) => (
+            {d.holdings.map(([sym, name, ...rest]) => (
               <div key={sym} role="row" className="flex py-[14px] border-b border-border-default">
                 <div role="rowheader" className={`${widths[0]} flex flex-col gap-[2px]`}>
                   <p className="type-body-strong text-text-primary">{sym}</p>
@@ -204,15 +193,15 @@ export function OverviewView({ role, state, confirm }: { role: Role; state: Over
 
         <section className="flex flex-col gap-(--space-4)">
           <SectionHead title="Limits today" intro="The guard’s limits come first. The wallet ceiling is an outer cap set in the wallet. All reset at 00:00 UTC." />
-          <Meter label="Bought today" value="150 of 250 tUSDC" used={0.6} />
-          <Meter label="Sold today" value="0 of 150 tUSDC" used={0} />
-          <Meter label="Wallet ceiling used" value={v.ceilingText} used={v.ceiling} />
-          <p className="type-label text-text-secondary">Per trade: at most 100 tUSDC. Share limit: 1.5 shares per stock.</p>
+          {d.meters.map(([label, value, used]) => (
+            <Meter key={label} label={label} value={value} used={used} />
+          ))}
+          <p className="type-label text-text-secondary">{d.limitsNote}</p>
         </section>
 
         <section className="flex flex-col gap-(--space-4)">
-          <SectionHead title="Spend permissions" intro="Granted in the wallet on Nov 19. Pango can pull only what one trade needs, within these." />
-          {perms.map(([title, use, status]) => (
+          <SectionHead title="Spend permissions" intro={d.permsIntro} />
+          {d.perms.map(([title, use, status]) => (
             <p key={title} className="flex gap-(--space-3) items-center py-[10px] border-b border-border-default">
               <Mark kind="allowance" size={22} />
               <span className="flex-1 type-body-strong text-text-primary">{title}</span>
@@ -223,9 +212,11 @@ export function OverviewView({ role, state, confirm }: { role: Role; state: Over
           {owner ? (
             <p className="flex gap-(--space-4) items-center">
               <Mark kind="proof" size={16} />
-              <a href="#" className="type-num-sm text-proof-link underline">
-                Grant 0x7d21…a03f
-              </a>
+              {d.sample && (
+                <a href="#" className="type-num-sm text-proof-link underline">
+                  Grant 0x7d21…a03f
+                </a>
+              )}
               <Link href="/overview?confirm=revoke" scroll={false} className={buttonLook("secondary")}>
                 Revoke
               </Link>
@@ -233,9 +224,11 @@ export function OverviewView({ role, state, confirm }: { role: Role; state: Over
           ) : (
             <p className="flex gap-(--space-2) items-center">
               <Mark kind="proof" size={16} />
-              <a href="#" className="type-num-sm text-proof-link underline">
-                Grant 0x7d21…a03f
-              </a>
+              {d.sample && (
+                <a href="#" className="type-num-sm text-proof-link underline">
+                  Grant 0x7d21…a03f
+                </a>
+              )}
               <span className="type-label text-text-secondary">· Only the owner can revoke.</span>
             </p>
           )}
