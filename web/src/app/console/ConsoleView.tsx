@@ -100,10 +100,10 @@ export type InputState = { status: "ready" | "paused" | "rate-limited"; retryIn?
 export const idleView = views.idle;
 export const samplePanel = panel;
 
-export function ConsoleLayout({ view: v, role, panel: side, input, notice, receiptKey }: { view: View; role: Role; panel: SidePanelData; input: InputState; notice?: ReactNode; receiptKey?: string }) {
+export function ConsoleLayout({ view: v, role, panel: side, input, notice, receiptKey, paused, account }: { view: View; role: Role; panel: SidePanelData; input: InputState; notice?: ReactNode; receiptKey?: string; paused?: boolean; account?: string }) {
   const wide = v.result === "none";
   return (
-    <AppShell tab="console" role={role} panel={<SidePanel {...side} />}>
+    <AppShell tab="console" role={role} paused={paused} account={account} panel={<SidePanel {...side} />}>
       <ConsoleProvider initialMode={v.mode}>
       <div className="flex flex-col gap-(--space-8) px-[56px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">

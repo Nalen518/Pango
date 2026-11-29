@@ -2,7 +2,7 @@ import { Mark } from "./Mark";
 import { Tab } from "./Tab";
 import { Chip } from "./Chip";
 import Link from "next/link";
-import { Button, buttonLook } from "./Button";
+import { buttonLook } from "./Button";
 import { TestnetBanner } from "./TestnetBanner";
 
 // App shell shared by every app page (SCREENS.md): testnet banner, top bar, main. Only the Console passes a side panel.
@@ -19,7 +19,7 @@ const tabs: [AppTab, string][] = [
 
 export const sampleAccount = "0x2b9e…44c1";
 
-export function TopBar({ tab, role, capsule }: { tab: AppTab; role: Role; capsule?: React.ReactNode }) {
+export function TopBar({ tab, role, capsule, paused, account }: { tab: AppTab; role: Role; capsule?: React.ReactNode; paused?: boolean; account?: string }) {
   return (
     <header className="flex items-center justify-between px-(--space-8) py-(--space-3) border-b border-border-default">
       <p className="flex gap-(--space-2) items-center type-wordmark text-text-primary">
@@ -37,10 +37,10 @@ export function TopBar({ tab, role, capsule }: { tab: AppTab; role: Role; capsul
         {capsule}
         {role === "owner" ? (
           <>
-            <Chip kind="owner">{sampleAccount}</Chip>
-            {/* Always visible for the owner (FR-W6); each opens its confirm on Overview. */}
-            <Link href="/overview?confirm=pause" scroll={false} className={buttonLook("secondary")}>
-              Pause
+            <Chip kind="owner">{account ?? sampleAccount}</Chip>
+            {/* Always visible for the owner (FR-W6); each opens its confirm on Overview. A paused account offers Resume. */}
+            <Link href={`/overview?confirm=${paused ? "resume" : "pause"}`} scroll={false} className={buttonLook("secondary")}>
+              {paused ? "Resume" : "Pause"}
             </Link>
             <Link href="/overview?confirm=revoke" scroll={false} className={buttonLook("secondary")}>
               Revoke
@@ -49,7 +49,10 @@ export function TopBar({ tab, role, capsule }: { tab: AppTab; role: Role; capsul
         ) : (
           <>
             <Chip kind="visitor" />
-            <Button>Connect Base Account</Button>
+            {/* The owner connects on Setup (D34: MetaMask controls the demo owner's smart wallet). */}
+            <Link href="/setup" className={buttonLook("primary")}>
+              Connect Base Account
+            </Link>
           </>
         )}
       </div>
@@ -62,6 +65,8 @@ export function AppShell({
   role,
   panel,
   capsule,
+  paused,
+  account,
   children,
 }: {
   tab: AppTab;
@@ -70,12 +75,16 @@ export function AppShell({
   panel?: React.ReactNode;
   /** Every other app page: the Pango capsule in the top bar. */
   capsule?: React.ReactNode;
+  /** Live: the owner's account is paused, so the top bar offers Resume. */
+  paused?: boolean;
+  /** Live: the owner's smart wallet, shortened, for the banner and the owner chip. */
+  account?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col min-h-full bg-bg-page">
-      <TestnetBanner role={role} account={sampleAccount} />
-      <TopBar tab={tab} role={role} capsule={capsule} />
+      <TestnetBanner role={role} account={account ?? sampleAccount} />
+      <TopBar tab={tab} role={role} capsule={capsule} paused={paused} account={account} />
       <div className="flex flex-1">
         <main className="flex-1 min-w-0">{children}</main>
         {panel}

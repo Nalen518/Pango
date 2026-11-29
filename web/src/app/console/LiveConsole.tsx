@@ -7,6 +7,7 @@ import { api, ApiError, terminal, type Attempt } from "@/lib/api";
 import { sidePanel } from "@/lib/account";
 import { reply, resultOf, toReceipt, toStub } from "@/lib/attempt";
 import { useShownAccount, useSnapshot } from "@/lib/useAccount";
+import { useIsOwner } from "@/lib/useWallet";
 import { stateGroups } from "@/lib/states";
 import type { StubData } from "@/components/ReceiptStub";
 import { ConsoleLayout, idleView, samplePanel, type View } from "./ConsoleView";
@@ -34,7 +35,7 @@ function viewOf(a: Attempt): View {
   };
 }
 
-export function LiveConsole({ role, account: override }: { role: Role; account?: string }) {
+export function LiveConsole({ account: override }: { role?: Role; account?: string }) {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [retryUntil, setRetryUntil] = useState(0);
   const [now, setNow] = useState(0);
@@ -88,7 +89,9 @@ export function LiveConsole({ role, account: override }: { role: Role; account?:
   const retryIn = retryUntil ? Math.max(1, Math.ceil((retryUntil - now) / 1000)) : 0;
   const stubs = (list.data?.items.map(toStub).filter(Boolean) as StubData[] | undefined)?.slice(0, 3);
   const base = samplePanel("Walking");
-  const snap = useSnapshot(useShownAccount(override)).data;
+  const shown = useShownAccount(override);
+  const snap = useSnapshot(shown).data;
+  const owner = useIsOwner(shown); // the role comes from the connected wallet, never the URL
   // The newest attempt that reached the guard decides Curled (§5); refused ones never reached it.
   const newest = list.data?.items.find((x) => resultOf(x));
   const lastBlocked = !!newest && (resultOf(newest) === "blocked" || resultOf(newest) === "checked");
@@ -96,7 +99,9 @@ export function LiveConsole({ role, account: override }: { role: Role; account?:
   return (
     <ConsoleLayout
       view={a ? viewOf(a) : { ...idleView, time: null }}
-      role={role}
+      role={owner ? "owner" : "visitor"}
+      paused={snap?.paused}
+      account={owner && shown ? `${shown.slice(0, 6)}…${shown.slice(-4)}` : undefined}
       panel={snap ? sidePanel(snap, lastBlocked, stubs ?? []) : "stubs" in base ? { ...base, stubs: stubs ?? [] } : base}
       notice={notice}
       receiptKey={a ? `${a.id}:${resultOf(a)}` : undefined}

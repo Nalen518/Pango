@@ -64,6 +64,12 @@ export const api = {
   stats: () => call<Stats>("/stats"),
   attempts: (limit = 20) => call<{ items: Attempt[]; next: string | null }>(`/attempts?limit=${limit}`),
   attempt: (id: string) => call<Attempt>(`/attempts/${encodeURIComponent(id)}`),
+  /** D31/D34: register a spend permission the wallet approved on chain itself; signature "0x00" says so. */
+  permission: (p: { account: string; spender: string; token: string; allowance: bigint; period: number; start: number; end: number; salt: bigint; extraData: string }) =>
+    call<{ ok: boolean; token: string }>("/permissions", {
+      method: "POST",
+      body: JSON.stringify({ ...p, allowance: p.allowance.toString(), salt: p.salt.toString(), signature: "0x00" }),
+    }),
   /** Each user action gets a fresh idempotency key, so a retried request never sends twice (NFR-7). */
   send: (path: "/chat" | "/attacks/freeform" | `/attacks/${string}`, body: Record<string, string> = {}) =>
     call<{ attemptId: string }>(path, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: crypto.randomUUID() }) }),

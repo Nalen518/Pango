@@ -18,8 +18,11 @@ export const STOCKS = [
 // The demo owner's spend permissions (D34): fixed values, so their status can be read without the SDK.
 export const PERMISSION = { period: 86400, start: 0, end: 2 ** 48 - 1, salt: BigInt(keccak256(toHex("pango-metamask-owner"))), extraData: "0x" as Hex };
 export const ALLOWANCE = { usdc: 300_000_000n, stock: 500_000_000_000_000_000n };
-export const permissionFor = (account: Address, token: Address, allowance: bigint) => ({
-  account, spender: ADDR.guard, token, allowance, period: PERMISSION.period, start: PERMISSION.start, end: PERMISSION.end, salt: PERMISSION.salt, extraData: PERMISSION.extraData,
+/** Re-granting after a revoke uses the next salt in this sequence, so any browser finds the live permission on chain. */
+export const SALTS = 8; // shortcut: 7 re-grants per account; raise this before the sequence runs out
+export const saltAt = (n: number) => (n === 0 ? PERMISSION.salt : BigInt(keccak256(toHex(`pango-metamask-owner:${n}`))));
+export const permissionFor = (account: Address, token: Address, allowance: bigint, n = 0) => ({
+  account, spender: ADDR.guard, token, allowance, period: PERMISSION.period, start: PERMISSION.start, end: PERMISSION.end, salt: saltAt(n), extraData: PERMISSION.extraData,
 });
 
 const a = (n: string) => ({ name: n, type: "address" }) as const;
@@ -57,12 +60,21 @@ export const spmAbi = [
 
 export const client = createPublicClient({ chain: baseSepolia, transport: http() }); // the public RPC; no keyed URL in the bundle
 
+// Read inside the same call, so the block and its time belong to exactly these numbers.
+const MULTICALL3 = baseSepolia.contracts.multicall3.address;
+const blockAbi = [view("getBlockNumber", [], [u("")]), view("getCurrentBlockTimestamp", [], [u("")])] as const;
+
 const QUOTE_IN = 100_000_000n; // the pool price is quoted for 100 tUSDC
 
 export async function readAccount(account: Address) {
   const g = (functionName: string, args: unknown[] = [account]) => ({ address: ADDR.guard, abi: guardAbi, functionName, args }) as const;
-  const perms = [permissionFor(account, ADDR.usdc, ALLOWANCE.usdc), ...STOCKS.map((s) => permissionFor(account, s.token, ALLOWANCE.stock))];
+  // Every salt slot of every permission: the live one is the first valid slot (see saltAt).
+  const perms = [[ADDR.usdc, ALLOWANCE.usdc] as const, ...STOCKS.map((s) => [s.token, ALLOWANCE.stock] as const)].flatMap(([t, al]) =>
+    Array.from({ length: SALTS }, (_, n) => permissionFor(account, t, al, n)),
+  );
   const calls = [
+    { address: MULTICALL3, abi: blockAbi, functionName: "getBlockNumber", args: [] },
+    { address: MULTICALL3, abi: blockAbi, functionName: "getCurrentBlockTimestamp", args: [] },
     g("paused"), g("agentOf"), g("mandate"), g("spentToday"), g("soldToday"), g("portfolioValue"), g("tolerance"), g("researchHash"), g("targetsCooldown"),
     { address: ADDR.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account] },
     { address: ADDR.usdc, abi: erc20Abi, functionName: "balanceOf", args: [ADDR.guard] },
@@ -81,13 +93,21 @@ export async function readAccount(account: Address) {
       { address: ADDR.spm, abi: spmAbi, functionName: "getCurrentPeriod", args: [p] },
     ]),
   ];
-  const [block, res] = await Promise.all([client.getBlock(), client.multicall({ contracts: calls as never, allowFailure: true }) as Promise<{ status: string; result?: unknown }[]>]);
+  // batchSize 0: viem would otherwise split this into ~20 requests, which throttles the public RPC and mixes blocks.
+  const res = (await client.multicall({ contracts: calls as never, allowFailure: true, batchSize: 0 })) as { status: string; result?: unknown }[];
+  // With allowFailure a throttled RPC comes back as "every call failed", not as an error. Only a pool quote and a
+  // permission's period may fail on their own; anything else missing means there is no snapshot, so throw and let the
+  // query keep the last one.
+  res.forEach((x, k) => {
+    const name = (calls[k] as { functionName: string }).functionName;
+    if (x.status !== "success" && name !== "quote" && name !== "getCurrentPeriod") throw new Error(`Base Sepolia read failed: ${name}`);
+  });
   const r = res.map((x) => (x.status === "success" ? x.result : undefined)) as unknown[];
   let i = 0;
   const next = <T,>() => r[i++] as T;
   const snap = {
-    block: block.number,
-    now: block.timestamp,
+    block: next<bigint>(),
+    now: next<bigint>(),
     paused: next<boolean>(),
     agent: next<Address>(),
     mandate: next<readonly [bigint, bigint, bigint]>(),
@@ -108,7 +128,11 @@ export async function readAccount(account: Address) {
       const poolPrice = quoteUI ? (QUOTE_IN * 10n ** 12n * 10n ** 18n) / quoteUI : undefined;
       return { ...s, cfg, weight, target, bounds, shares, uiMultiplier: uiMult, effectiveAt, newUIMultiplier, price, updatedAt: round?.[3], poolPrice };
     }),
-    permissions: perms.map((p) => ({ token: p.token, allowance: p.allowance, valid: next<boolean>(), revoked: next<boolean>(), period: next<{ spend: bigint } | undefined>() })),
+    permissions: [0, 1, 2].map((ti) => {
+      const slots = perms.slice(ti * SALTS, ti * SALTS + SALTS).map((p) => ({ token: p.token, allowance: p.allowance, valid: next<boolean>(), revoked: next<boolean>(), period: next<{ spend: bigint } | undefined>() }));
+      // The live slot; with none live, the newest touched slot (so a revoke shows as revoked).
+      return slots.find((x) => x.valid) ?? [...slots].reverse().find((x) => x.revoked) ?? slots[0];
+    }),
   };
   return snap;
 }

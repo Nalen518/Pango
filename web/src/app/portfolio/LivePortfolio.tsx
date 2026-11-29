@@ -5,6 +5,7 @@ import { PangoCapsule } from "@/components/PangoCapsule";
 import { pose } from "@/lib/account";
 import type { Snapshot } from "@/lib/chain";
 import { useShownAccount, useSnapshot } from "@/lib/useAccount";
+import { useIsOwner } from "@/lib/useWallet";
 import { WeightsSection, type Rail } from "./PortfolioView";
 
 // Portfolio read from Base Sepolia (F2): the real weights against the owner's bounds, and the targets once research
@@ -34,11 +35,13 @@ function rails(s: Snapshot): Rail[] {
   return [...stocks, { sym: "tUSDC", name: "the rest, kept in test dollars", now: rest, label: `now ${rest}%`, labelDx: 20 }];
 }
 
-export function LivePortfolio({ role, account }: { role: Role; account?: string }) {
-  const snap = useSnapshot(useShownAccount(account)).data;
+export function LivePortfolio({ account }: { role?: Role; account?: string }) {
+  const shown = useShownAccount(account);
+  const snap = useSnapshot(shown).data;
+  const role: Role = useIsOwner(shown) ? "owner" : "visitor";
   const p = snap && pose(snap, false);
   return (
-    <AppShell tab="portfolio" role={role} capsule={<PangoCapsule pose={p?.pose} words={snap && noTargets(snap) ? "No targets yet" : "All clear"} />}>
+    <AppShell tab="portfolio" role={role} paused={snap?.paused} capsule={<PangoCapsule pose={p?.pose} words={snap && noTargets(snap) ? "No targets yet" : "All clear"} />}>
       <div className="flex flex-col gap-(--space-12) px-[120px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
           <h1 className="type-h1 text-text-primary">Pango keeps the mix on target.</h1>

@@ -190,17 +190,18 @@ function GroupHead({ mark, title, intro }: { mark: MarkKind; title: string; intr
 }
 
 /** live: the chain snapshot (read only until F3); unlinked: live mode with no account known, so this is the sample. */
-export function LimitsView({ state, live, unlinked }: { state: LimitsState; live?: Snapshot; unlinked?: boolean }) {
-  const role: Role = state === "visitor" ? "visitor" : "owner";
+/** owner: live mode with the owner connected (role from the wallet); the edit form itself is not wired yet. */
+export function LimitsView({ state, live, unlinked, owner }: { state: LimitsState; live?: Snapshot; unlinked?: boolean; owner?: boolean }) {
+  const role: Role = owner || state !== "visitor" ? "owner" : "visitor";
   const v = live ? liveValues(live) : null;
   const [discarded, setDiscarded] = useState(false);
   return (
-    <AppShell tab="limits" role={role} capsule={<PangoCapsule words="All clear" />}>
+    <AppShell tab="limits" role={role} paused={live?.paused} capsule={<PangoCapsule words="All clear" />}>
       <div className="flex flex-col gap-(--space-12) px-[120px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
           <h1 className="type-h1 text-text-primary">Your limits are the hard edges.</h1>
           <p className="type-body-lg text-text-secondary">
-            {state === "visitor"
+            {role === "visitor"
               ? "PangoGuard enforces these on every trade, whatever Pango is told. You are viewing a demo account, so only its owner can change them."
               : "PangoGuard enforces these on every trade, whatever Pango is told. Only your Base Account can change them."}
           </p>
@@ -248,7 +249,7 @@ export function LimitsView({ state, live, unlinked }: { state: LimitsState; live
         </section>
       </div>
 
-      {role === "owner" && !discarded && (
+      {state !== "visitor" && !discarded && (
         <div className="fixed left-[120px] bottom-[56px] flex gap-(--space-4) items-center px-(--space-6) py-[14px] rounded-full bg-bg-glass backdrop-blur-[6px] drop-shadow-glass" role="region" aria-label="Unsaved changes">
           <p className="type-body text-text-primary whitespace-nowrap">
             {state === "error"

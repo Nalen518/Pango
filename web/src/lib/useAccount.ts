@@ -3,12 +3,15 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { isAddress, type Address } from "viem";
 import { api } from "./api";
 import { readAccount } from "./chain";
+import { useWallet } from "./useWallet";
 
-/** The account the screens show: `?account=0x…` (any visitor may look at any account), else the demo owner from
- *  GET /config `owner` (proposed D35). Undefined until one is known: the screens then stay on sample data. */
+/** The account the screens show: `?account=0x…` (any visitor may look at any account), else the connected owner's
+ *  smart wallet, else the demo owner from GET /config `owner` (proposed D35). Undefined: the screens stay on sample. */
 export function useShownAccount(override?: string | null): Address | undefined {
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.config, staleTime: Infinity });
+  const w = useWallet();
   if (override && isAddress(override)) return override;
+  if (w.owned) return w.account;
   return cfg?.owner && isAddress(cfg.owner) ? cfg.owner : undefined;
 }
 

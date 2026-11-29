@@ -19,9 +19,11 @@ export type OwnerFlowState =
   | "could-not-submit"
   | "rejected"
   | "revoke"
-  | "pause";
+  | "pause"
+  | "resume";
 
-type Line = [label: string, value: string, proof?: true];
+/** proof: a link line; a string is its href (a transaction on Basescan). */
+type Line = [label: string, value: string, proof?: true | string];
 type PermStatus = [MarkKind, string, "waiting"?];
 type Btn = [label: string, variant: "primary" | "secondary" | "ghost", loading?: true];
 
@@ -139,14 +141,24 @@ const states: Record<OwnerFlowState, { trail?: number; title: string; perms?: Pe
     ],
     buttons: [["Pause in wallet", "primary"], ["Keep trading", "ghost"]],
   },
+  resume: {
+    title: "Wake Pango up?",
+    lines: [
+      ["What happens", "Pango can trade again, within your limits."],
+      ["It costs", "A quick wallet confirmation, test gas only."],
+    ],
+    buttons: [["Resume in wallet", "primary"], ["Keep paused", "ghost"]],
+  },
 };
+export type OwnerFlowCopy = Partial<{ title: string; perms: PermStatus[]; lines: Line[]; buttons: Btn[] }>;
 
-// shortcut: buttons are not wired yet (phase 5 adds the wallet calls), so no click handlers here.
 // Motion (MOTION.md "Permission grant", Figma 108:702): when a step changes the flow fades in (240 ms) and each
 // permission row whose status changed pops its mark from 0.6 (240 ms spring). Nothing moves on first load.
-/** cancelHref: where the ghost button ("Keep it", "Keep trading") goes; it closes the confirm dialogs. */
-export function OwnerFlow({ state, cancelHref }: { state: OwnerFlowState; cancelHref?: string }) {
-  const s = states[state];
+/** cancelHref: where the ghost button ("Keep it", "Keep trading") goes; it closes the confirm dialogs.
+ *  copy: the live owner flow's wording for this step (D34: MetaMask transactions); the ?state= frames use the design's.
+ *  onPrimary: the step's wallet action, run by its primary or secondary button. */
+export function OwnerFlow({ state, cancelHref, copy, onPrimary }: { state: OwnerFlowState; cancelHref?: string; copy?: OwnerFlowCopy; onPrimary?: () => void }) {
+  const s = { ...states[state], ...copy };
   return (
     <FadeOnChange on={state} className="flex flex-col gap-(--space-6) items-start w-[480px]">
       {s.trail !== undefined && (
@@ -195,7 +207,7 @@ export function OwnerFlow({ state, cancelHref }: { state: OwnerFlowState; cancel
             <dt className="type-label text-text-secondary w-[120px] shrink-0">{label}</dt>
             {proof ? (
               <dd className="flex-1 min-w-px type-num-sm">
-                <a href="#" className="text-proof-link underline">
+                <a href={typeof proof === "string" ? proof : "#"} target={typeof proof === "string" ? "_blank" : undefined} rel="noreferrer" className="text-proof-link underline">
                   {value}
                 </a>
               </dd>
@@ -214,7 +226,7 @@ export function OwnerFlow({ state, cancelHref }: { state: OwnerFlowState; cancel
                 {label}
               </Link>
             ) : (
-              <Button key={label} variant={variant} loading={loading} loadingLabel={label}>
+              <Button key={label} variant={variant} loading={loading} loadingLabel={label} onClick={onPrimary}>
                 {label}
               </Button>
             ),

@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Button, buttonLook } from "@/components/Button";
+import { buttonLook } from "@/components/Button";
 import { Chip } from "@/components/Chip";
 import { Mark, type MarkKind } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
@@ -52,7 +52,9 @@ export function LandingHero() {
             <a href="#problem">The problem</a>
           </p>
           <p className="flex gap-(--space-2) items-center">
-            <Button variant="ghost">Connect Base Account</Button>
+            <Link href="/setup" className={buttonLook("ghost")}>
+              Connect Base Account
+            </Link>
             <Link href="/console" className={buttonLook()}>
               Try to trick Pango
             </Link>

@@ -1,12 +1,12 @@
 import Image from "next/image";
 import { AppShell, type Role } from "@/components/AppShell";
 import { buttonLook } from "@/components/Button";
-import { Mark, type MarkKind } from "@/components/Mark";
+import { Mark } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
 import { Notice } from "@/components/Notice";
 import Link from "next/link";
 import { CloseOnEscape } from "@/components/motion/CloseOnEscape";
-import { OwnerFlow } from "@/components/OwnerFlow";
+import { OwnerFlow, type OwnerFlowCopy } from "@/components/OwnerFlow";
 import { PangoCapsule } from "@/components/PangoCapsule";
 
 import { sampleOverview, type OverviewData, type OverviewState } from "./overviewData";
@@ -116,14 +116,18 @@ function Meter({ label, value, used }: { label: string; value: string; used: num
 }
 
 
+export type ConfirmKind = "revoke" | "pause" | "resume";
+/** Live confirms (F3): the wallet action behind the primary button, and its in-flight or failed wording. */
+export type ConfirmAction = { run: () => void; copy?: OwnerFlowCopy };
+
 /** Confirm modals (Figma 78:3040 Revoke, 78:3242 Pause) over the owner Overview. */
 /** The confirm lives in the URL (?confirm=). The ghost button, a click on the dim layer and Escape all close it. */
-function Confirm({ kind, closeHref }: { kind: "revoke" | "pause"; closeHref: string }) {
+function Confirm({ kind, closeHref, action }: { kind: ConfirmKind; closeHref: string; action?: ConfirmAction }) {
   return (
     <>
       <Link href={closeHref} scroll={false} aria-label="Close" tabIndex={-1} className="fixed inset-0 bg-bg-inverse opacity-45" />
-      <div role="dialog" aria-modal="true" aria-label={kind === "revoke" ? "Revoke Pango" : "Pause Pango"} className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 p-[36px] bg-bg-surface rounded-lg shadow-card-raised">
-        <OwnerFlow state={kind} cancelHref={closeHref} />
+      <div role="dialog" aria-modal="true" aria-label={kind === "revoke" ? "Revoke Pango" : kind === "pause" ? "Pause Pango" : "Resume Pango"} className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 p-[36px] bg-bg-surface rounded-lg shadow-card-raised">
+        <OwnerFlow state={kind} cancelHref={closeHref} copy={action?.copy} onPrimary={action?.run} />
       </div>
       <CloseOnEscape href={closeHref} />
     </>
@@ -131,11 +135,22 @@ function Confirm({ kind, closeHref }: { kind: "revoke" | "pause"; closeHref: str
 }
 
 /** unlinked: live mode, but no account is known yet (no `owner` in /config), so this is the sample. */
-export function OverviewView({ role, state, confirm, data, unlinked }: { role: Role; state: OverviewState; confirm?: "revoke" | "pause"; data?: OverviewData; unlinked?: boolean }) {
+export function OverviewView({ role, state, confirm, data, unlinked, action, closeHref, paused, account }: {
+  role: Role;
+  state: OverviewState;
+  confirm?: ConfirmKind;
+  data?: OverviewData;
+  unlinked?: boolean;
+  action?: ConfirmAction;
+  closeHref?: string;
+  paused?: boolean;
+  /** Live owner: the smart wallet, shortened, for the banner and the owner chip. */
+  account?: string;
+}) {
   const owner = role === "owner";
   const d = data ?? sampleOverview(state);
   return (
-    <AppShell tab="overview" role={role} capsule={<PangoCapsule words={d.capsule} />}>
+    <AppShell tab="overview" role={role} paused={paused} account={account} capsule={<PangoCapsule words={d.capsule} />}>
       <div className="flex flex-col gap-(--space-12) px-[120px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
           <h1 className="type-h1 text-text-primary">{owner ? "Your money never left your wallet." : "This account’s money never left its wallet."}</h1>
@@ -267,7 +282,7 @@ export function OverviewView({ role, state, confirm, data, unlinked }: { role: R
           </div>
         </section>
       </div>
-      {confirm && <Confirm kind={confirm} closeHref={state === "normal" ? "/overview?role=owner" : `/overview?state=${state}`} />}
+      {confirm && <Confirm kind={confirm} action={action} closeHref={closeHref ?? (state === "normal" ? "/overview?role=owner" : `/overview?state=${state}`)} />}
     </AppShell>
   );
 }
