@@ -4,15 +4,15 @@ import { createPublicClient, http, keccak256, toHex, type Address, type Hex } fr
 import { baseSepolia } from "viem/chains";
 
 export const ADDR = {
-  guard: (process.env.NEXT_PUBLIC_GUARD_ADDRESS ?? "0x0000000000000000000000000000000000000000") as Address,
-  usdc: "0x0000000000000000000000000000000000000000" as Address,
-  swap: "0x0000000000000000000000000000000000000000" as Address,
+  guard: (process.env.NEXT_PUBLIC_GUARD_ADDRESS ?? "0x5DE09b94f30138D6596904a5833b2Ad416121741") as Address,
+  usdc: "0xA292306c73b4e99530895C7cEf4D016a7791c171" as Address,
+  swap: "0x0F9Ae853dF57B1971aED38C6d4eF32dF8987D456" as Address,
   spm: "0xf85210B21cC50302F477BA56686d2019dC9b67Ad" as Address,
-  agent: "0x0000000000000000000000000000000000000000" as Address,
+  agent: "0xA62C5C9935c8f08cf4f7c203E96C18E791315df4" as Address,
 };
 export const STOCKS = [
-  { symbol: "tNVDA", ticker: "NVDA", token: "0x0000000000000000000000000000000000000000" as Address, feed: "0x0000000000000000000000000000000000000000" as Address },
-  { symbol: "tAAPL", ticker: "AAPL", token: "0x0000000000000000000000000000000000000000" as Address, feed: "0x0000000000000000000000000000000000000000" as Address },
+  { symbol: "tNVDA", ticker: "NVDA", token: "0xB200000000000000000000be626cA65F515a795c" as Address, feed: "0xA2048D59FbBdba0A02D9C73238c355fdCf831e54" as Address },
+  { symbol: "tAAPL", ticker: "AAPL", token: "0xb200000000000000000000C129568D5Ff56fAaB0" as Address, feed: "0x172ad0Ec299Df399c6f899cac4f5D893591D0f93" as Address },
 ] as const;
 
 // The demo owner's spend permissions (D34): fixed values, so their status can be read without the SDK.
