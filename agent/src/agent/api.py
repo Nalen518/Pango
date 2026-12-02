@@ -178,6 +178,7 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
         d = chain.dep
         return {
             "chainId": chain.chain_id,
+            "owner": chain.owner,  # D35: the demo smart wallet visitors watch, public by design
             "explorer": "https://sepolia.basescan.org" if chain.chain_id == 84532 else None,
             "contracts": {"guard": d["guard"], "spendPermissionManager": d["spendPermissionManager"], "usdc": d["tUSDC"],
                           "router": d["swap"], "stocks": [{"ticker": k, "symbol": v.symbol, "token": v.token, "feed": v.feed,

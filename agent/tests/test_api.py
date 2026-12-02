@@ -101,6 +101,11 @@ def api():
     return TestClient(app), clock, app.state.agent
 
 
+def test_config_names_the_demo_owner(api):  # D35
+    c, _, _ = api
+    assert c.get("/config").json()["owner"] == OWNER
+
+
 def chat(c, key, xff):
     return c.post("/chat", json={"message": "Buy $20 of tNVDA", "idempotencyKey": key}, headers={"X-Forwarded-For": xff})
 

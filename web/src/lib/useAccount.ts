@@ -6,7 +6,7 @@ import { readAccount } from "./chain";
 import { useWallet } from "./useWallet";
 
 /** The account the screens show: `?account=0x…` (any visitor may look at any account), else the connected owner's
- *  smart wallet, else the demo owner from GET /config `owner` (proposed D35). Undefined: the screens stay on sample. */
+ *  smart wallet, else the demo owner from GET /config `owner` (D35). Undefined: the screens stay on sample. */
 export function useShownAccount(override?: string | null): Address | undefined {
   const { data: cfg } = useQuery({ queryKey: ["config"], queryFn: api.config, staleTime: Infinity });
   const w = useWallet();

@@ -39,6 +39,7 @@ export const guardAbi = [
   view("tolerance", [a("account")], [u("toleranceBps", "uint16"), u("driftTriggerBps", "uint16")]),
   view("researchHash", [a("account")], [u("", "bytes32")]),
   view("targetsCooldown", [a("account")], [u("", "uint32")]),
+  view("lastTargetsAt", [a("account")], [u("")]),
   view("stockConfig", [a("account"), a("token")], [
     { name: "", type: "tuple", components: [u("allowed", "bool"), a("feed"), u("bandBps", "uint16"), u("staleBandBps", "uint16"), u("maxStaleness", "uint32"), u("hardStaleLimit", "uint32"), u("maxShares"), u("corporateActionWindow", "uint32")] },
   ]),
@@ -75,7 +76,7 @@ export async function readAccount(account: Address) {
   const calls = [
     { address: MULTICALL3, abi: blockAbi, functionName: "getBlockNumber", args: [] },
     { address: MULTICALL3, abi: blockAbi, functionName: "getCurrentBlockTimestamp", args: [] },
-    g("paused"), g("agentOf"), g("mandate"), g("spentToday"), g("soldToday"), g("portfolioValue"), g("tolerance"), g("researchHash"), g("targetsCooldown"),
+    g("paused"), g("agentOf"), g("mandate"), g("spentToday"), g("soldToday"), g("portfolioValue"), g("tolerance"), g("researchHash"), g("targetsCooldown"), g("lastTargetsAt"),
     { address: ADDR.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account] },
     { address: ADDR.usdc, abi: erc20Abi, functionName: "balanceOf", args: [ADDR.guard] },
     ...STOCKS.flatMap((s) => [
@@ -117,6 +118,7 @@ export async function readAccount(account: Address) {
     tolerance: next<readonly [number, number]>(),
     researchHash: next<Hex>(),
     targetsCooldown: next<number>(),
+    lastTargetsAt: next<bigint>(),
     usdc: next<bigint>(),
     guardUsdc: next<bigint>(),
     stocks: STOCKS.map((s) => {

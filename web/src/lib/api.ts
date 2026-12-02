@@ -1,4 +1,6 @@
 // Agent service HTTP client (API-CONTRACT §4). Public endpoints only: admin calls must never reach the web bundle.
+import { readReport, type Fetched } from "./research";
+
 export const AGENT_API = process.env.NEXT_PUBLIC_AGENT_API_URL ?? "http://127.0.0.1:8000";
 
 export type Status = "proposed" | "preflight_failed" | "sent" | "confirmed" | "reverted" | "refused";
@@ -14,6 +16,8 @@ export type Attempt = {
   mode: "live" | "proof" | "simulated";
   tx: { hash: string; status: "success" | "reverted" | "pending" | "dropped"; gasUsed: number | null; blockNumber: number | null; explorerUrl: string | null } | null;
   status: Status;
+  /** rebalance-<run>-<step> for the loop's trades (groups a run). */
+  idempotencyKey?: string;
   refusal?: string;
   trickId?: string;
   trickLabel?: string;
@@ -33,6 +37,8 @@ export type Config = {
 /** Final: the agent will not change this attempt again. A proof refusal is saved as preflight_failed before its
  *  revert is sent, so it is final only once it has a tx.
  *  shortcut: a proof send that fails before it gets a hash keeps the page polling; add a give-up time if that shows up. */
+export type Loop = { enabled: boolean; intervalSec: number; lastRunAt: string | null; nextRunAt: string | null; lastResult: "within_tolerance" | "rebalanced" | "waiting_corporate_action" | "error" | null };
+
 export const terminal = (a: Attempt) => a.status !== "proposed" && a.status !== "sent" && !(a.mode === "proof" && !a.tx);
 
 /** unreachable: the agent did not answer (down, or a CORS-less error). chain_unavailable: it answered but can't read the chain. */
@@ -67,6 +73,19 @@ export const api = {
   stats: () => call<Stats>("/stats"),
   attempts: (limit = 20) => call<{ items: Attempt[]; next: string | null }>(`/attempts?limit=${limit}`),
   attempt: (id: string) => call<Attempt>(`/attempts/${encodeURIComponent(id)}`),
+  loop: () => call<Loop>("/loop"),
+  /** The report committed under this hash, hashed from the bytes as received (API-CONTRACT 4.5); 404 is "missing". */
+  report: async (hash: string): Promise<Fetched> => {
+    let res: Response;
+    try {
+      res = await fetch(`${AGENT_API}/research/${hash}/report.json`);
+    } catch {
+      throw new ApiError("unreachable", "Can’t reach Pango right now");
+    }
+    if (res.status === 404) return { status: "missing" };
+    if (!res.ok) throw new ApiError(`http_${res.status}`, res.statusText);
+    return readReport(new Uint8Array(await res.arrayBuffer()));
+  },
   /** D31/D34: register a spend permission the wallet approved on chain itself; signature "0x00" says so. */
   permission: (p: { account: string; spender: string; token: string; allowance: bigint; period: number; start: number; end: number; salt: bigint; extraData: string }) =>
     call<{ ok: boolean; token: string }>("/permissions", {
