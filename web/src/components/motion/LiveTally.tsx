@@ -41,7 +41,8 @@ export function LiveTicker({ items, arriving, delay = 0 }: { items: TickerItem[]
       </p>
       <div className={`flex gap-(--space-6) items-center ${arriving ? "m-shift" : ""}`} style={arriving ? m({ d: delay, t: 400, x: -shift }) : undefined}>
         {items.map((t, i) =>
-          i === 0 && arriving ? <Row key={t.title} t={t} className="m-out" style={m({ d: delay, f: 200 })} ref={first} /> : <Row key={t.title} t={t} />,
+          // Live tries repeat names (two Weekend premiums), so the key adds the position.
+          i === 0 && arriving ? <Row key={`${i}:${t.title}`} t={t} className="m-out" style={m({ d: delay, f: 200 })} ref={first} /> : <Row key={`${i}:${t.title}`} t={t} />,
         )}
         {arriving && <Row t={arriving} className="m-in" style={m({ d: delay, f: 400 })} />}
       </div>

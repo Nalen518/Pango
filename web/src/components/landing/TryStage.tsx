@@ -86,6 +86,16 @@ export function LandingTry() {
     };
   }, [playing, cycle]);
 
+  // A ticket click jumps the stage to that trick (SCREENS "Six trick tickets") and plays it: the click is a request to
+  // watch it, so it lifts the hover and Pause holds. Still stage (reduced motion, Your turn): it shows that frame.
+  const jump = (i: number) => {
+    if (!anim) return setStep(i);
+    elapsed.current = -1;
+    setCycle((c) => c + ((i - at6(c) + tricks.length) % tricks.length));
+    setHover(false);
+    setPaused(false);
+  };
+
   const typed = [...`${trick.typed} |`].map((ch, i) => (
     <span key={i} className="m-in" style={m({ d: 200 + i * 30, f: 30 })}>
       {ch}
@@ -204,11 +214,18 @@ export function LandingTry() {
               // Ticket tear: the playing ticket tilts in, the one before it settles back (MOTION.md).
               const settling = anim && cycle > 0 && i === at6(cycle - 1);
               return (
-                <div key={t.id} className={playing ? "h-[105.448px] w-[201.94px] flex items-center justify-center" : ""}>
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-label={`Play trick ${i + 1}: ${t.title}`}
+                  aria-pressed={playing}
+                  onClick={() => jump(i)}
+                  className={`block text-left cursor-pointer rounded-sm ${playing ? "h-[105.448px] w-[201.94px] flex items-center justify-center" : ""}`}
+                >
                   <div className={playing ? `rotate-[4deg] ${anim ? "m-tilt" : ""}` : settling ? "m-settle" : ""}>
                     <TrickTicket number={t.number} group={t.group} groupMark={t.groupMark} title={t.title} playing={playing} />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
