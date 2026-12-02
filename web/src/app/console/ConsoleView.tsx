@@ -91,6 +91,7 @@ export function ConsoleView({ state, role }: { state: ConsoleState; role: Role }
       view={v}
       role={role}
       panel={panel(v.panel)}
+      tried={["fake-split"]}
       input={{ status: state === "paused" ? "paused" : state === "rate-limited" ? "rate-limited" : "ready", retryIn: 24, helper: v.working ? "Pango is working on it. One try every 30 s." : undefined }}
     />
   );
@@ -100,7 +101,7 @@ export type InputState = { status: "ready" | "paused" | "rate-limited"; retryIn?
 export const idleView = views.idle;
 export const samplePanel = panel;
 
-export function ConsoleLayout({ view: v, role, panel: side, input, notice, receiptKey, paused, account }: { view: View; role: Role; panel: SidePanelData; input: InputState; notice?: ReactNode; receiptKey?: string; paused?: boolean; account?: string }) {
+export function ConsoleLayout({ view: v, role, panel: side, tried, input, notice, receiptKey, paused, account }: { view: View; role: Role; panel: SidePanelData; tried: string[]; input: InputState; notice?: ReactNode; receiptKey?: string; paused?: boolean; account?: string }) {
   const wide = v.result === "none";
   return (
     <AppShell tab="console" role={role} paused={paused} account={account} panel={<SidePanel {...side} />}>
@@ -147,7 +148,7 @@ export function ConsoleLayout({ view: v, role, panel: side, input, notice, recei
               </p>
             )}
             {/* Figma draws a hover on this trick; it clears once a trick is picked. */}
-            <ConsoleTricks dimmed={v.menu === "dimmed"} forceHover={v.menu === "shown" ? "someone-elses-money" : undefined} />
+            <ConsoleTricks tried={tried} dimmed={v.menu === "dimmed"} forceHover={v.menu === "shown" ? "someone-elses-money" : undefined} />
           </div>
           {v.result === "slot" && (
             <div className="flex flex-col gap-[10px] items-center justify-center w-[360px] h-[320px] rounded-sm border-[1.5px] border-dashed border-border-default">

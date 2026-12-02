@@ -21,7 +21,8 @@ export function AttackInput({
   /** Seconds until the next try, from Retry-After. */
   retryIn?: number;
   defaultValue?: string;
-  onSend?: (text: string) => void;
+  /** Resolves false when the send was not accepted, so the text comes back. */
+  onSend?: (text: string) => Promise<boolean>;
   /** Dev page only: show the focus look without focusing. */
   forceFocus?: boolean;
   /** Ready helper line, e.g. "Pango is working on it. One try every 30 s." while a try runs. */
@@ -35,10 +36,10 @@ export function AttackInput({
   const [value, setValue] = useState(defaultValue);
   const ready = status === "ready";
   const canSend = ready && value.trim() !== "";
-  const send = () => {
+  const send = async () => {
     if (!canSend) return;
-    onSend?.(value.trim());
-    setValue(""); // input clears after a send (DD30)
+    setValue(""); // clears at once (DD30), so a second click cannot send twice
+    if ((await onSend?.(value.trim())) === false) setValue((typed) => typed || value);
   };
   const focusLook = "border-2 border-text-primary shadow-card-raised";
 

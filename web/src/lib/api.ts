@@ -30,7 +30,10 @@ export type Config = {
   budget: { gasRemainingToday: number };
 };
 
-export const terminal = (s: Status) => s !== "proposed" && s !== "sent";
+/** Final: the agent will not change this attempt again. A proof refusal is saved as preflight_failed before its
+ *  revert is sent, so it is final only once it has a tx.
+ *  shortcut: a proof send that fails before it gets a hash keeps the page polling; add a give-up time if that shows up. */
+export const terminal = (a: Attempt) => a.status !== "proposed" && a.status !== "sent" && !(a.mode === "proof" && !a.tx);
 
 /** unreachable: the agent did not answer (down, or a CORS-less error). chain_unavailable: it answered but can't read the chain. */
 export class ApiError extends Error {

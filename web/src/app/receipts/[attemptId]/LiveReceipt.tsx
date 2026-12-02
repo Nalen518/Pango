@@ -62,7 +62,7 @@ export function LiveReceipt({ id }: { id: string }) {
   const q = useQuery({
     queryKey: ["attempt", id],
     queryFn: () => api.attempt(id),
-    refetchInterval: (s) => (s.state.data && terminal(s.state.data.status) ? false : 1000),
+    refetchInterval: (s) => (s.state.data && terminal(s.state.data) ? false : 1000),
   });
   const list = useQuery({ queryKey: ["attempts", 50], queryFn: () => api.attempts(50) });
   const config = useQuery({ queryKey: ["config"], queryFn: api.config, staleTime: Infinity });

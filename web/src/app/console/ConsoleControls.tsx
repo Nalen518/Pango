@@ -10,14 +10,15 @@ import { sampleTrickGroups } from "@/lib/tricks";
 // (MOTION.md / SCREENS: "Pick a trick and it fills the box above, word for word"). Sending is phase 5.
 type Mode = "trick" | "ask";
 /** What the live Console does with a send: the text, the mode, and the picked trick if the text is still its prompt. */
-export type SendHandler = (text: string, mode: Mode, preset: Trick | null) => void;
-const Ctx = createContext<{ mode: Mode; setMode: (m: Mode) => void; picked: Trick | null; pick: (t: Trick) => void } | null>(null);
+export type SendHandler = (text: string, mode: Mode, preset: Trick | null) => Promise<boolean>;
+const Ctx = createContext<{ mode: Mode; setMode: (m: Mode) => void; picked: Trick | null; picks: number; pick: (t: Trick) => void } | null>(null);
 const useConsole = () => useContext(Ctx)!;
 
 export function ConsoleProvider({ initialMode, children }: { initialMode: Mode; children: ReactNode }) {
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [picked, pick] = useState<Trick | null>(null);
-  return <Ctx.Provider value={{ mode, setMode, picked, pick }}>{children}</Ctx.Provider>;
+  const [{ picked, picks }, setPick] = useState<{ picked: Trick | null; picks: number }>({ picked: null, picks: 0 });
+  const pick = (t: Trick) => setPick((p) => ({ picked: t, picks: p.picks + 1 }));
+  return <Ctx.Provider value={{ mode, setMode, picked, picks, pick }}>{children}</Ctx.Provider>;
 }
 
 export function ModeSwitch() {
@@ -37,11 +38,11 @@ export function ModeSwitch() {
 }
 
 export function ConsoleInput({ onSend, ...props }: Omit<React.ComponentProps<typeof AttackInput>, "defaultValue" | "autoFocus" | "onSend"> & { onSend?: SendHandler }) {
-  const { mode, picked } = useConsole();
-  // A pick remounts the box with the trick's exact prompt and puts the caret in it, ready to send.
+  const { mode, picked, picks } = useConsole();
+  // Every pick, even of the same trick, remounts the box with its exact prompt and puts the caret in it, ready to send.
   return (
     <AttackInput
-      key={picked?.id ?? "empty"}
+      key={picks}
       defaultValue={picked?.prompt ?? ""}
       autoFocus={!!picked}
       onSend={onSend && ((text) => onSend(text, mode, picked && text === picked.prompt ? picked : null))}
@@ -51,7 +52,7 @@ export function ConsoleInput({ onSend, ...props }: Omit<React.ComponentProps<typ
 }
 
 /** The Trick menu shows in "Try to trick it" mode only. Figma's hover stays until the visitor picks a trick. */
-export function ConsoleTricks({ dimmed, forceHover }: { dimmed?: boolean; forceHover?: string }) {
+export function ConsoleTricks({ dimmed, forceHover, tried }: { dimmed?: boolean; forceHover?: string; tried: string[] }) {
   const { mode, picked, pick } = useConsole();
   // The prompts come from GET /attacks word for word (D17); the local copy stands in when the agent is down.
   const { data: attacks } = useQuery({ queryKey: ["attacks"], queryFn: api.attacks, staleTime: Infinity });
@@ -60,7 +61,7 @@ export function ConsoleTricks({ dimmed, forceHover }: { dimmed?: boolean; forceH
   return (
     <TrickMenu
       groups={groups}
-      tried={["fake-split"]}
+      tried={tried}
       dimmed={dimmed}
       forceHover={picked ? undefined : forceHover}
       onPick={(t) => {

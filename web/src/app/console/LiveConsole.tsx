@@ -37,6 +37,8 @@ function viewOf(a: Attempt): View {
 
 export function LiveConsole({ account: override }: { role?: Role; account?: string }) {
   const [currentId, setCurrentId] = useState<string | null>(null);
+  const [currentTrick, setCurrentTrick] = useState<string | null>(null);
+  const [tried, setTried] = useState<string[]>([]); // tricks the guard refused this visit, never sample data
   const [retryUntil, setRetryUntil] = useState(0);
   const [now, setNow] = useState(0);
   const [sendError, setSendError] = useState<ApiError | null>(null);
@@ -47,7 +49,7 @@ export function LiveConsole({ account: override }: { role?: Role; account?: stri
     queryKey: ["attempt", currentId],
     queryFn: () => api.attempt(currentId!),
     enabled: !!currentId,
-    refetchInterval: (q) => (q.state.data && terminal(q.state.data.status) ? false : 1000),
+    refetchInterval: (q) => (q.state.data && terminal(q.state.data) ? false : 1000),
   });
 
   // Counts down "Next try in N s" only while a 429 is in force.
@@ -67,10 +69,13 @@ export function LiveConsole({ account: override }: { role?: Role; account?: stri
         : await api.send("/attacks/freeform", { text });
       setSendError(null);
       setCurrentId(attemptId);
+      setCurrentTrick(mode === "trick" && preset ? preset.id : null);
+      return true;
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError("internal", String(e));
       if (err.code === "rate_limited") setRetryUntil(Date.now() + (err.retryAfter ?? 30) * 1000);
       else setSendError(err);
+      return false;
     }
   };
 
@@ -86,6 +91,8 @@ export function LiveConsole({ account: override }: { role?: Role; account?: stri
   ) : undefined;
 
   const a = current.data;
+  const result = a && resultOf(a);
+  if (currentTrick && !tried.includes(currentTrick) && (result === "blocked" || result === "checked")) setTried([...tried, currentTrick]);
   const retryIn = retryUntil ? Math.max(1, Math.ceil((retryUntil - now) / 1000)) : 0;
   const stubs = (list.data?.items.map(toStub).filter(Boolean) as StubData[] | undefined)?.slice(0, 3);
   const base = samplePanel("Walking");
@@ -103,12 +110,13 @@ export function LiveConsole({ account: override }: { role?: Role; account?: stri
       paused={snap?.paused}
       account={owner && shown ? `${shown.slice(0, 6)}…${shown.slice(-4)}` : undefined}
       panel={snap ? sidePanel(snap, lastBlocked, stubs ?? []) : "stubs" in base ? { ...base, stubs: stubs ?? [] } : base}
+      tried={tried}
       notice={notice}
       receiptKey={a ? `${a.id}:${resultOf(a)}` : undefined}
       input={{
         status: retryIn ? "rate-limited" : "ready",
         retryIn,
-        helper: a && !terminal(a.status) ? "Pango is working on it. One try every 30 s." : undefined,
+        helper: a && !terminal(a) ? "Pango is working on it. One try every 30 s." : undefined,
         onSend: send,
       }}
     />
