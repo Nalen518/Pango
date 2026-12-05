@@ -7,7 +7,6 @@ the owner's bounds; with no model the proposal is the baseline.
 
 import json
 import time
-from urllib import request as urlrequest
 
 from eth_utils import keccak
 from web3 import Web3
@@ -134,13 +133,9 @@ def feed_momentum(rpc_url: str, ticker: str, window_secs: int = 7 * 86400) -> di
 
 
 def nav_premium(symbol: str) -> dict:
-    """Coinbase Tokenized Stocks API, optional (blocked on some networks, spike S3): 5 s timeout, else unavailable.
-    shortcut: not parsed yet. The real tokens are not our test tokens, so there is no premium to compute for them."""
-    try:
-        urlrequest.urlopen("https://api.coinbase.com/v1/tokenized-stocks", timeout=5).close()
-        return {"status": "unavailable", "bps": None, "reason": "not used for test tokens"}
-    except Exception:  # noqa: BLE001
-        return {"status": "unavailable", "bps": None, "reason": "api.coinbase.com unreachable"}
+    """shortcut: the Coinbase Tokenized Stocks API is not read. Our tokens are test tokens, so a premium over the real
+    tokens' NAV means nothing for them; add the call only if the research should score real tokens."""
+    return {"status": "unavailable", "bps": None, "reason": "not used for test tokens"}
 
 
 def gather_signals(tickers: list[dict], mainnet_rpc: str) -> list[dict]:

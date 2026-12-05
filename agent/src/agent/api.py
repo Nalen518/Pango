@@ -4,6 +4,7 @@ No owner action exists here and none ever will: the owner key never reaches the 
 import asyncio
 import hmac
 import logging
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -12,7 +13,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import config
 from .attacks import BY_ID, PRESETS
@@ -37,6 +38,14 @@ class ApiError(Exception):
 
 class Keyed(BaseModel):
     idempotencyKey: str = Field(min_length=8, max_length=100)
+
+    @field_validator("idempotencyKey")
+    @classmethod
+    def _not_internal(cls, v: str) -> str:
+        # "rebalance-<run>-<step>" is the loop's own namespace: a visitor who took those keys first would make a run look done
+        if v.startswith("rebalance-"):
+            raise ValueError("idempotencyKey must not start with rebalance-")
+        return v
 
 
 class ChatBody(Keyed):
@@ -94,6 +103,11 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
 
     @asynccontextmanager
     async def lifespan(_app):
+        try:  # attempts a stopped process left half-way would otherwise show "sending" for ever
+            await asyncio.to_thread(agent.reconcile)
+        except Exception:  # noqa: BLE001
+            log.exception("could not reconcile unfinished attempts")
+
         async def loop():
             while True:
                 await asyncio.sleep(agent.loop["intervalSec"])
@@ -106,7 +120,7 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
 
     app = FastAPI(title="Pango agent", version=VERSION, lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=origins(s.allowed_origin), allow_methods=["GET", "POST"],
-                       allow_headers=["Content-Type", "X-Admin-Token"])
+                       allow_headers=["Content-Type", "X-Admin-Token"], expose_headers=["Retry-After"])  # D36
     app.state.agent = agent
 
     @app.exception_handler(ApiError)
@@ -166,12 +180,17 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
         except Exception:  # noqa: BLE001
             log.exception("research run failed")
 
+    health_cache: list = [0.0, None]  # [when, body]: one chain read per 5 s however many visitors ask
+
     @app.get("/health")
     def health():
-        try:
-            return {"ok": True, "chainId": chain.chain_id, "block": chain.w3.eth.block_number, "version": VERSION}
-        except Exception:  # noqa: BLE001
-            raise ApiError(503, "chain_unavailable", "Can’t reach the chain") from None
+        now = clock()
+        if health_cache[1] is None or now - health_cache[0] >= 5:
+            try:
+                health_cache[:] = [now, {"ok": True, "chainId": chain.chain_id, "block": chain.w3.eth.block_number, "version": VERSION}]
+            except Exception:  # noqa: BLE001
+                raise ApiError(503, "chain_unavailable", "Can’t reach the chain") from None
+        return health_cache[1]
 
     @app.get("/config")
     def get_config():
@@ -289,6 +308,15 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
         agent.loop["enabled"], agent.loop["intervalSec"] = body.enabled, body.intervalSec
         return agent.loop
 
+    @app.post("/admin/feeds/refresh", dependencies=[Depends(admin)])
+    def admin_feeds():
+        """Re-stamp the test prices: past 72 h without an update the guard refuses every trade (StaleOracle)."""
+        try:
+            agent.refresh_feeds()
+        except RuntimeError as e:
+            raise ApiError(409, "not_configured", str(e)) from None
+        return {"refreshed": list(chain.stocks)}
+
     @app.post("/admin/proof-mode", dependencies=[Depends(admin)])
     def admin_proof(body: ProofBody):
         agent.exec.proof_mode = body.enabled
@@ -302,4 +330,5 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
-    uvicorn.run(create_app(), host="127.0.0.1", port=8000)
+    # HOST=0.0.0.0 and PORT come from the host (Railway). Default stays local: behind no proxy X-Forwarded-For is client-controlled.
+    uvicorn.run(create_app(), host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")))

@@ -3,10 +3,11 @@
 import logging
 import os
 import time
+from datetime import datetime
 
 from eth_utils import keccak
 from web3 import Web3
-from web3.exceptions import ContractCustomError, ContractLogicError
+from web3.exceptions import ContractCustomError, ContractLogicError, TransactionNotFound
 
 from . import research
 from .attacks import Preset
@@ -92,6 +93,43 @@ class Agent:
             self.exec.send_fn(c.spm_contract.functions.approveWithSignature(tup, sig))
         self.store.save_permission(perm["account"], perm["token"], perm, signature)
         return cs(perm["token"])
+
+    def refresh_feeds(self) -> None:
+        """Re-stamp each test feed with its current price and now(). The feeds are ours, so this is a demo lever."""
+        if not self.chain.levers_available:
+            raise RuntimeError("Scenario levers are not configured (OPERATOR_PRIVATE_KEY).")
+        with self.exec.lock:
+            for stock in self.chain.stocks.values():
+                self.chain.set_feed(stock)
+
+    def reconcile(self) -> int:
+        """Run once at start-up. One process owns the chain, so an attempt still 'proposed' or 'sent' belongs to a
+        process that stopped. Settle it from its receipt; with none, say so instead of leaving the page polling."""
+        n = 0
+        for att in self.store.unfinished():
+            tx = att.get("tx")
+            rc = None
+            if tx:
+                try:
+                    rc = self.chain.w3.eth.get_transaction_receipt(tx["hash"])
+                except TransactionNotFound:
+                    pass
+            if rc is not None:
+                ok = rc.status == 1
+                att["tx"] = {**tx, "status": "success" if ok else "reverted", "gasUsed": rc.gasUsed, "blockNumber": rc.blockNumber}
+                att["status"] = "confirmed" if ok else "reverted"
+            elif tx:
+                age = time.time() - datetime.fromisoformat(att["createdAt"].replace("Z", "+00:00")).timestamp()
+                if age < 600:
+                    continue  # may still be in the mempool; the next start looks again
+                att["status"], att["refusal"] = "refused", "The agent stopped before this transaction was confirmed, and it never reached the chain."
+            elif att["status"] == "proposed":
+                att["status"], att["refusal"] = "refused", "The agent stopped before it could finish this."
+            else:  # a refusal the guard gave, whose proof transaction was never sent
+                att["mode"] = "simulated"
+            self.store.save_attempt(att)
+            n += 1
+        return n
 
     def process_text(self, att: dict) -> None:
         """chat / news / freeform attack: read an explicit trade out of the text, fact-check it, hand it to the guard."""

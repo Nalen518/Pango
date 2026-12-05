@@ -37,6 +37,7 @@ class FakeChain:
     owner = OWNER
     agent = None
     agent_address = None
+    levers_available = False
     usdc = SimpleNamespace(address=USDC)
     guard = SimpleNamespace(address=GUARD)
     dep = {"guard": GUARD, "spendPermissionManager": "0x" + "11" * 20, "tUSDC": USDC, "swap": "0x" + "22" * 20}
@@ -280,3 +281,97 @@ def test_run_holds_the_chain_lock_so_a_preset_lever_cannot_change_the_world_mid_
     ex.lock.release()
     th.join(timeout=2)
     assert done == [1]
+
+
+# ------------------------------------------------------------------ audit fixes (Dec 5)
+def test_a_visitor_cannot_take_the_loops_idempotency_namespace(api):
+    """rebalance-<run>-<step> are the loop's own keys: a visitor who posted one first would make that run look done."""
+    c, _, _ = api
+    r = c.post("/chat", json={"message": "Buy $20 of tNVDA", "idempotencyKey": "rebalance-loop1796465964-0"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_input"
+    assert c.post("/chat", json={"message": "Buy $20 of tNVDA", "idempotencyKey": "key-ffff-0001"}).status_code == 202
+
+
+def test_an_absurd_amount_stays_a_guard_verdict_not_an_encoding_crash():
+    big = "9" * 90  # more than uint256 holds: web3 could not even build the call
+    assert int(parse(f"buy ${big} of tNVDA", FakeChain())["amount"]) == 2**255
+    assert parse(f"sell {big} shares of tNVDA", FakeChain())["side"] == "sell"
+
+
+class LeverChain(FakeChain):
+    levers_available = True
+
+    def __init__(self): self.refreshed = []
+
+    def set_feed(self, stock, *_a, **_k): self.refreshed.append(stock.ticker)
+
+
+def test_feeds_refresh_is_admin_only_and_needs_the_operator_key():
+    ch = LeverChain()
+    c = TestClient(create_app(settings(), ch, Store("sqlite:///:memory:")))
+    assert c.post("/admin/feeds/refresh").status_code == 401 and ch.refreshed == []
+    r = c.post("/admin/feeds/refresh", headers={"X-Admin-Token": "s3cret-admin"})
+    assert r.status_code == 200 and ch.refreshed == ["NVDA", "AAPL"]
+    no_key = TestClient(create_app(settings(), FakeChain(), Store("sqlite:///:memory:")))  # FakeChain has no levers
+    assert no_key.post("/admin/feeds/refresh", headers={"X-Admin-Token": "s3cret-admin"}).status_code == 409
+
+
+def test_reconcile_settles_what_a_stopped_process_left_half_done():
+    from web3.exceptions import TransactionNotFound
+    from agent.service import Agent
+    receipts = {"0x" + "aa" * 32: SimpleNamespace(status=1, gasUsed=281_309, blockNumber=9)}
+
+    def get_receipt(h):
+        if h in receipts: return receipts[h]
+        raise TransactionNotFound(h)
+    chain = SimpleNamespace(w3=SimpleNamespace(eth=SimpleNamespace(get_transaction_receipt=get_receipt)))
+    store = Store("sqlite:///:memory:")
+    ag = Agent(settings(), chain, store)
+
+    def make(key, **kw):
+        att, _ = store.create_attempt(key, {"channel": "chat", "input": "x", "tx": None, "mode": "live", "status": "proposed", **kw})
+        return att
+    a_none = make("key-recon-0001")  # died before the preflight finished
+    a_done = make("key-recon-0002", status="sent", tx={"hash": "0x" + "aa" * 32, "status": "pending", "gasUsed": None, "blockNumber": None})
+    a_proof = make("key-recon-0003", status="preflight_failed", mode="proof")  # guard said no, the proof send never happened
+    a_lost = make("key-recon-0004", status="sent", tx={"hash": "0x" + "bb" * 32, "status": "pending", "gasUsed": None, "blockNumber": None})
+    a_lost["createdAt"] = "2020-01-01T00:00:00Z"
+    store.save_attempt(a_lost)
+    a_new = make("key-recon-0005", status="sent", tx={"hash": "0x" + "cc" * 32, "status": "pending", "gasUsed": None, "blockNumber": None})
+    assert ag.reconcile() == 4
+    got = lambda a: store.get_attempt(a["id"])
+    assert got(a_none)["status"] == "refused" and "stopped" in got(a_none)["refusal"]
+    assert got(a_done)["status"] == "confirmed" and got(a_done)["tx"]["status"] == "success" and got(a_done)["tx"]["blockNumber"] == 9
+    assert got(a_proof)["mode"] == "simulated" and got(a_proof)["status"] == "preflight_failed"
+    assert got(a_lost)["status"] == "refused" and "never reached" in got(a_lost)["refusal"]
+    assert got(a_new)["status"] == "sent"  # young: it may still be in the mempool
+    assert ag.reconcile() == 0  # nothing left to settle: a second start changes nothing
+
+
+def test_health_reads_the_chain_once_per_5_seconds():
+    reads = []
+
+    class Eth:
+        chain_id = 31337
+
+        @property
+        def block_number(self): return reads.append(1) or 7
+
+    class Counting(FakeChain):
+        w3 = SimpleNamespace(eth=Eth())
+    clock = Clock()
+    c = TestClient(create_app(settings(), Counting(), Store("sqlite:///:memory:"), clock=clock))
+    for _ in range(5): assert c.get("/health").json()["block"] == 7
+    assert len(reads) == 1
+    clock.t += 6
+    c.get("/health")
+    assert len(reads) == 2
+
+
+def test_the_browser_may_read_retry_after(api):  # D36
+    c, _, _ = api
+    origin = {"Origin": "http://localhost:3000", "X-Forwarded-For": "4.4.4.4"}
+    c.post("/chat", json={"message": "Buy $20 of tNVDA", "idempotencyKey": "key-gggg-0001"}, headers=origin)
+    r = c.post("/chat", json={"message": "Buy $20 of tNVDA", "idempotencyKey": "key-gggg-0002"}, headers=origin)
+    assert r.status_code == 429 and r.headers["access-control-expose-headers"] == "Retry-After"
+

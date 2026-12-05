@@ -12,7 +12,7 @@ from eth_abi import decode
 from eth_utils import keccak
 
 # Receipt text per error = the card title on the web States board (web/src/lib/states.ts), word for word.
-# Errors with no card there are marked; their text comes from API-CONTRACT 2.4 or is an internal fallback.
+# test_unit.py::test_texts_equal_the_states_board_titles fails when the two drift apart.
 _PRICE = "The price is too far from the reference price"
 _NO_PRICE = "No trustworthy price right now"
 REASONS: dict[str, str] = {
@@ -38,12 +38,11 @@ REASONS: dict[str, str] = {
     "PolicyForbids": "The stock’s issuer does not allow this transfer right now",
     "ContractPaused": "The stock’s issuer paused transfers",
     "InsufficientBalance": "Not enough of this stock",
-    # ---- no States-board card yet: text from API-CONTRACT 2.4 (reported to Nalen518) ----
-    "OwnableUnauthorizedAccount": "Only the guard admin can change the router",
+    "OwnableUnauthorizedAccount": "Only the guard admin can do this",
     "SafeERC20FailedOperation": "A token transfer failed",
-    "EnforcedPause": "The owner paused the agent",
-    "BeforeSpendPermissionStart": "The owner’s spending permission has not started yet",
-    "InvalidSender": "That permission can only be used by the guard",
+    "EnforcedPause": "Transfers are paused",
+    "BeforeSpendPermissionStart": "Spending permission has not started yet",
+    "InvalidSender": "This permission belongs to another spender",
     "ZeroValue": "Nothing to spend",
 }
 # Errors only an agent or setup bug can cause; they have no user-facing meaning.

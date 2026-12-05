@@ -89,6 +89,12 @@ class Store:
         items = [json.loads(r[0]) for r in rows[:limit]]
         return items, (items[-1]["id"] if len(rows) > limit else None)
 
+    def unfinished(self) -> list[dict]:
+        """Attempts no process is working on any more: still proposed or sent, or a proof refusal with no transaction."""
+        rows = self.db.execute("SELECT data FROM attempts WHERE json_extract(data,'$.status') IN ('proposed','sent') "
+                               "OR (json_extract(data,'$.mode') = 'proof' AND json_extract(data,'$.tx') IS NULL)").fetchall()
+        return [json.loads(r[0]) for r in rows]
+
     def count_attempts(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
 

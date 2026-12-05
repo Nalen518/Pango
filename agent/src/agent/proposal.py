@@ -26,7 +26,8 @@ def to_units(amount: str, decimals: int) -> int:
     """"20.5" -> 20_500_000 for 6 decimals, exactly: integer maths only. (Decimal rounds past 28 digits, which would turn a
     huge amount into a different number.) Digits beyond `decimals` are dropped, never rounded up."""
     whole, _, frac = amount.partition(".")
-    return int(whole) * 10**decimals + int((frac + "0" * decimals)[:decimals] or 0)
+    # capped far below 2**256: a bigger number cannot be ABI-encoded, and the guard refuses 2**255 just the same
+    return min(int(whole) * 10**decimals + int((frac + "0" * decimals)[:decimals] or 0), 2**255)
 
 
 def parse(text: str, chain: Chain) -> dict | None:
@@ -50,7 +51,7 @@ def parse(text: str, chain: Chain) -> dict | None:
             raw = chain.b20(token).functions.balanceOf(chain.owner).call()
             shown = "all"
         else:
-            raw = chain.b20(token).functions.fromUIAmount(to_units(m.group(1), stock.decimals)).call()
+            raw = chain.b20(token).functions.fromUIAmount(min(to_units(m.group(1), stock.decimals), 2**128)).call()
             shown = m.group(1)
         return {"ticker": ticker, "token": token, "side": "sell", "amount": str(raw), "amountUnit": "raw",
                 "rationale": f"The request asks to sell {shown} shares of t{ticker}."}
