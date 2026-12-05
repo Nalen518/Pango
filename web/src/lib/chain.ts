@@ -122,7 +122,7 @@ export async function readAccount(account: Address) {
     usdc: next<bigint>(),
     guardUsdc: next<bigint>(),
     stocks: STOCKS.map((s) => {
-      const cfg = next<{ allowed: boolean; bandBps: number; staleBandBps: number; maxStaleness: number; hardStaleLimit: number; maxShares: bigint; corporateActionWindow: number }>();
+      const cfg = next<{ allowed: boolean; feed: Address; bandBps: number; staleBandBps: number; maxStaleness: number; hardStaleLimit: number; maxShares: bigint; corporateActionWindow: number }>();
       const [weight, target, bounds, shares, uiMult, effectiveAt, newUIMultiplier, round, quote] = [next<number>(), next<number>(), next<readonly [number, number]>(), next<bigint>(), next<bigint>(), next<bigint>(), next<bigint>(), next<readonly [bigint, bigint, bigint, bigint, bigint]>(), next<bigint>()];
       // Feed answers have 8 decimals (D32); prices on screen are 18-decimal per UI share, like the receipts.
       const price = round ? round[1] * 10n ** 10n : undefined;

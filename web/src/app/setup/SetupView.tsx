@@ -19,8 +19,10 @@ export function SetupView({ state, flow, notice, account }: { state: OwnerFlowSt
       <TestnetBanner role={role} account={account ?? sampleAccount} />
       <header className="flex items-center justify-between px-(--space-8) py-[14px] border-b border-border-default">
         <p className="flex gap-(--space-2) items-center">
-          <Mark kind="pango" size={28} />
-          <span className="type-wordmark text-text-primary">Pango</span>
+          <Link href="/" aria-label="Pango, back to the home page" className="flex gap-(--space-2) items-center type-wordmark text-text-primary">
+            <Mark kind="pango" size={28} />
+            Pango
+          </Link>
           <span className="type-body text-text-secondary">· Setting up your account</span>
         </p>
         <Link href="/console" className="type-body-strong text-text-primary px-(--space-6) py-[11px] rounded-full">

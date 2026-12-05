@@ -25,6 +25,7 @@ export function stockState(s: Snapshot, i: number) {
   return {
     ageSec,
     stale: ageSec > (st.cfg?.maxStaleness ?? Infinity),
+    stopped: Number.isFinite(ageSec) && ageSec > (st.cfg?.hardStaleLimit ?? Infinity), // the guard reverts StaleOracle
     inWindow: at > 0n && (s.now > at ? s.now - at : at - s.now) < win,
     split: scheduled ? { at, from: at - win, to: at + win, ratio } : null,
   };
@@ -37,6 +38,9 @@ export function pose(s: Snapshot, lastBlocked: boolean): { pose: MascotPose; cap
   if (usdcPerm.revoked || !usdcPerm.valid) return { pose: "Sleeping", caption: "The owner revoked spending. Pango cannot move any money." };
   if (lastBlocked) return { pose: "Curled", caption: "Curled up after the last refusal. Ready for the next try." };
   const states = s.stocks.map((_, i) => stockState(s, i));
+  const deadIdx = states.findIndex((x) => x.stopped);
+  if (deadIdx >= 0)
+    return { pose: "Curled", caption: `The price is ${age(states[deadIdx].ageSec)} old, past the ${s.stocks[deadIdx].cfg.hardStaleLimit / 3600} h stop. The guard refuses every trade until a fresh price arrives.` };
   const w = states.find((x) => x.inWindow)?.split;
   if (w)
     return { pose: "Half curled", caption: `A ${w.ratio ? `${w.ratio} for 1 ` : ""}split takes effect at ${utc(w.at)} UTC. Trading pauses from ${utc(w.from)} to ${utc(w.to)}.` };

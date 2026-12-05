@@ -1,7 +1,8 @@
 // What the Overview draws, from two sources: the Figma sample frames (?state=) and the chain snapshot (F2).
 import type { MarkKind } from "@/components/Mark";
+import type { MascotPose } from "@/components/Mascot";
 import { fixed } from "@/lib/attempt";
-import { age, stockState } from "@/lib/account";
+import { age, pose, stockState } from "@/lib/account";
 import type { Snapshot } from "@/lib/chain";
 
 export const overviewStates = ["normal", "used-up", "expired"] as const;
@@ -10,6 +11,8 @@ export type OverviewState = (typeof overviewStates)[number];
 type Cell = string | readonly string[];
 export type OverviewData = {
   capsule: string;
+  /** Live only: the mascot pose from the chain (API-CONTRACT §5). The sample frames walk. */
+  pose?: MascotPose;
   total: string;
   stacks: { label: string; value: string; sub: string; coins: number }[];
   guardHolds: string;
@@ -70,9 +73,11 @@ export function liveOverview(s: Snapshot): OverviewData {
   const usedUp = !usdcPerm.revoked && usdcPerm.valid && left <= 0n;
   const status = (p: Snapshot["permissions"][number]) => (p.revoked ? "revoked" : !p.valid ? "not active" : (p.period?.spend ?? 0n) >= p.allowance ? "used up today" : "active");
   const stockWeights = s.stocks.reduce((t, x) => t + (x.weight ?? 0), 0);
+  const stopped = s.stocks.some((_, i) => stockState(s, i).stopped); // past the 72 h stop: the guard refuses every trade
   const coins = (v18: bigint) => Math.max(1, Math.round(Number(v18 / 10n ** 16n) / 2500)); // one coin per 25 tUSDC
   return {
-    capsule: s.paused ? "Paused" : usdcPerm.revoked ? "Spending revoked" : usedUp ? "Allowance used up" : "All clear",
+    pose: pose(s, false).pose,
+    capsule: s.paused ? "Paused" : usdcPerm.revoked ? "Spending revoked" : stopped ? "Price too old" : usedUp ? "Allowance used up" : "All clear",
     total: fixed(s.portfolioValue.toString(), 18, 2),
     stacks: [
       ...s.stocks.map((x) => {
@@ -92,7 +97,7 @@ export function liveOverview(s: Snapshot): OverviewData {
         return [
           x.symbol, names[x.symbol] ?? x.symbol, [fixed(x.shares.toString(), 18, 4), "shares"],
           x.price ? fixed(x.price.toString(), 18, 2) : "n/a", x.poolPrice ? fixed(x.poolPrice.toString(), 18, 2) : "n/a",
-          [`±${band / 100}%`, max ? `buy up to ${fixed(max.toString(), 18, 2)}` : "n/a"],
+          st.stopped ? ["stopped", "no trades until a fresh price"] : [`±${band / 100}%`, max ? `buy up to ${fixed(max.toString(), 18, 2)}` : "n/a"],
           Number.isFinite(st.ageSec) ? age(st.ageSec) : "n/a", st.split ? "scheduled" : "none",
           [fixed(v.toString(), 18, 2), `${Math.round((x.weight ?? 0) / 100)}%`],
         ] as const;

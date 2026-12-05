@@ -104,6 +104,7 @@ export async function permissionSlots(account: Address): Promise<Slot[]> {
 // ---- the owner's calls (brief: the demo owner's setup values) ----
 type Call = { target: Address; value: bigint; data: Hex };
 const g = (functionName: string, args: unknown[]): Call => ({ target: ADDR.guard, value: 0n, data: encodeFunctionData({ abi: guardAbi, functionName, args }) });
+export const guardCall = g;
 export const setupCalls = (): Call[] => [
   g("setAgent", [ADDR.agent]),
   g("setMandate", [100_000_000n, 250_000_000n, 150_000_000n]),

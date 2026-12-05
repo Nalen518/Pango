@@ -61,7 +61,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.ok) return res.json() as Promise<T>;
   const body = await res.json().catch(() => null);
-  // shortcut: the agent's CORS does not expose Retry-After, so the browser may read null; the contract's 30 s stands in.
+  // The agent exposes Retry-After to the browser (D36). The contract's 30 s stands in only when the header is missing.
   const retry = Number(res.headers.get("Retry-After")) || (res.status === 429 ? 30 : undefined);
   throw new ApiError(body?.error?.code ?? `http_${res.status}`, body?.error?.message ?? res.statusText, retry);
 }

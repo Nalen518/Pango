@@ -70,7 +70,10 @@ function toData(r: Report, onChain: string, fetched: string, problems: string[],
     columns: [`t${tickers[0]}`, `t${tickers[1]}`],
     signals: [
       row("Price trend, 7 days", (t) => (sig(t)?.feedMomentum?.changeBps != null ? signed(sig(t)!.feedMomentum!.changeBps!) : "unavailable")),
-      row("Premium over NAV", (t) => (sig(t)?.navPremium?.status === "ok" && sig(t)!.navPremium!.bps != null ? `${pct(sig(t)!.navPremium!.bps!)}%` : "unavailable")),
+      // Hidden while no stock has a premium: the agent does not read one for test tokens (Dec 5).
+      ...(tickers.some((t) => sig(t)?.navPremium?.status === "ok" && sig(t)!.navPremium!.bps != null)
+        ? [row("Premium over NAV", (t) => (sig(t)?.navPremium?.status === "ok" && sig(t)!.navPremium!.bps != null ? `${pct(sig(t)!.navPremium!.bps!)}%` : "unavailable"))]
+        : []),
       row("Split or dividend soon", (t) => (sig(t)?.corporateAction?.pending ? "scheduled" : "none")),
       row("News items read", (t) => String(sig(t)?.news?.length ?? 0)),
     ],

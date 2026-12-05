@@ -22,10 +22,10 @@ export const sampleAccount = "0x2b9e…44c1";
 export function TopBar({ tab, role, capsule, paused, account }: { tab: AppTab; role: Role; capsule?: React.ReactNode; paused?: boolean; account?: string }) {
   return (
     <header className="flex items-center justify-between px-(--space-8) py-(--space-3) border-b border-border-default">
-      <p className="flex gap-(--space-2) items-center type-wordmark text-text-primary">
+      <Link href="/" aria-label="Pango, back to the home page" className="flex gap-(--space-2) items-center type-wordmark text-text-primary">
         <Mark kind="pango" size={28} />
         Pango
-      </p>
+      </Link>
       <nav className="flex gap-(--space-2) items-end" aria-label="App">
         {tabs.map(([id, label]) => (
           <Tab key={id} href={`/${id}`} selected={id === tab}>
@@ -51,7 +51,7 @@ export function TopBar({ tab, role, capsule, paused, account }: { tab: AppTab; r
             <Chip kind="visitor" />
             {/* The owner connects on Setup (D34: MetaMask controls the demo owner's smart wallet). */}
             <Link href="/setup" className={buttonLook("primary")}>
-              Connect Base Account
+              Connect wallet
             </Link>
           </>
         )}

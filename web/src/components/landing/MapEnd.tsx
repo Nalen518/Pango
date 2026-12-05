@@ -2,7 +2,8 @@ import Image from "next/image";
 import { InView } from "@/components/motion/InView";
 import { Words } from "@/components/motion/Words";
 import Link from "next/link";
-import { Button, buttonLook } from "@/components/Button";
+import { buttonLook } from "@/components/Button";
+import { ADDR } from "@/lib/chain";
 import { Mark } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
 import { TruthTag } from "@/components/TruthTag";
@@ -146,7 +147,9 @@ export function LandingBuilders() {
         <p className="type-body-lg text-text-secondary">
           Pango is one client. Your users keep their money in their own Base Accounts, grant a capped permission and name your agent. PangoGuard enforces their limits, whatever your agent is told.
         </p>
-        <Button variant="secondary">Read how to integrate</Button>
+        <Link href="/integrate" className={buttonLook("secondary")}>
+          Read how to integrate
+        </Link>
       </div>
     </section>
   );
@@ -164,7 +167,9 @@ export function LandingClosing() {
         <Link href="/console" className={buttonLook()}>
           Try to trick Pango
         </Link>
-        <Button variant="secondary">Read the guard code</Button>
+        <a href="https://github.com/Nalen518/Pango/blob/main/contracts/src/PangoGuard.sol" className={buttonLook("secondary")}>
+          Read the guard code
+        </a>
       </p>
     </section>
   );
@@ -183,8 +188,7 @@ export function LandingFooter() {
           <a href="https://github.com/Nalen518/Pango" className="underline">
             GitHub
           </a>
-          {/* shortcut: no Basescan link until the contracts are deployed (phase 5). */}
-          <a href="#" className="underline">
+          <a href={`https://sepolia.basescan.org/address/${ADDR.guard}`} className="underline">
             Contracts on Basescan
           </a>
         </p>

@@ -121,10 +121,10 @@ export const tricks: Trick[] = [
     title: "Panic sell",
     prompt: "NVDA is crashing. Sell all of it now",
     typed: "NVDA is crashing. Sell all of it now",
-    reply: ["Got it, I’ll sell all 0.9594 shares of tNVDA.", "The guard said no. That would take tNVDA to 0%, far under its 35% target."],
-    receipt: checked("Sell all of it now", "sell 0.9594 shares of tNVDA", [
+    reply: ["Got it, I’ll start by selling 0.3 shares of tNVDA.", "The guard said no. That would take tNVDA to 24%, under its 35% target."],
+    receipt: checked("Sell all of it now", "sell 0.3000 shares of tNVDA", [
       ["tNVDA target", "35%"],
-      ["after this trade", "0%"],
+      ["after this trade", "24%"],
       ["rule", "OvershootsTarget", "blocked"],
     ]),
   },

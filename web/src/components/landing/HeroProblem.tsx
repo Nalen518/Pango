@@ -42,10 +42,10 @@ export function LandingHero() {
       />
 
       <nav className={`absolute left-[80px] right-[80px] top-[24px] z-10 flex items-center justify-between pl-(--space-6) pr-(--space-2) py-(--space-2) rounded-full ${glass}`} aria-label="Landing">
-          <p className="flex gap-(--space-2) items-center type-wordmark text-text-primary">
+          <Link href="/" aria-label="Pango, back to the home page" className="flex gap-(--space-2) items-center type-wordmark text-text-primary">
             <Mark kind="pango" size={28} />
             Pango
-          </p>
+          </Link>
           <p className="flex gap-(--space-8) items-center type-label text-text-primary whitespace-nowrap">
             <a href="#how">How it works</a>
             <a href="#try">Try it</a>
@@ -53,7 +53,7 @@ export function LandingHero() {
           </p>
           <p className="flex gap-(--space-2) items-center">
             <Link href="/setup" className={buttonLook("ghost")}>
-              Connect Base Account
+              Connect wallet
             </Link>
             <Link href="/console" className={buttonLook()}>
               Try to trick Pango

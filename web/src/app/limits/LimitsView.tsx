@@ -7,12 +7,13 @@ import { Mark, type MarkKind } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
 import { PangoCapsule } from "@/components/PangoCapsule";
 import { PlateMeter } from "@/components/PlateMeter";
+import { pose, stockState } from "@/lib/account";
 import { fixed } from "@/lib/attempt";
 import type { Snapshot } from "@/lib/chain";
 
 // Limits (Figma 77:3 Owner, 77:492 Visitor, 95:413 Form error). Values from SAMPLE-DATA, or the chain (F2, read only).
-// shortcut: the fields are static text until F3 wires the form, the checks and the wallet calls.
-// Discard already works: it drops the pending edits (and the error frame's bad values) back to the saved limits.
+// Live with the owner connected, the fields are a form (lib/limits.ts) saved in one wallet transaction. The static
+// frames keep their sample edits and errors. Discard works in both: it drops the pending edits (and the error frame's bad values) back to the saved limits.
 export type LimitsState = "owner" | "visitor" | "error";
 
 type Field = {
@@ -102,7 +103,7 @@ const meters: [used: number, limit: number, label: string, cap: string][] = [
 ];
 
 /** The live values by field label, plus the meters and the wallet ceiling line, from the chain snapshot. */
-function liveValues(s: Snapshot) {
+export function liveValues(s: Snapshot) {
   const whole = (v: bigint) => fixed(v.toString(), 6, 0);
   const c = s.stocks[0].cfg;
   const [min, max] = s.stocks[0].bounds;
@@ -134,10 +135,25 @@ function liveValues(s: Snapshot) {
   return { values, meters: live, ceiling: `${whole(usdcPerm.allowance)} tUSDC a day, plus ${shares} shares a day of each stock for sells` };
 }
 
-function Row({ f, state, discarded }: { f: Field; state: LimitsState; discarded: boolean }) {
-  const error = state === "error" && !discarded ? f.error : undefined;
-  const changed = state !== "visitor" && !discarded && f.edit !== undefined;
-  const value = state === "visitor" ? f.value : (error?.[0] ?? (changed ? f.edit! : f.value));
+/** The live owner form: edits by field label, their errors, and the wallet save (LiveLimits). */
+export type LimitsForm = {
+  edits: Record<string, string>;
+  errors: Record<string, string>;
+  changed: string[];
+  set: (label: string, value: string) => void;
+  discard: () => void;
+  save: () => void;
+  busy?: string;
+  note?: string;
+};
+
+function Row({ f, state, discarded, form }: { f: Field; state: LimitsState; discarded: boolean; form?: LimitsForm }) {
+  const live = f.label === "Agent address" ? undefined : form; // the agent key stays read only
+  const typed = live?.edits[f.label] ?? f.value;
+  const error: Field["error"] = live ? (live.errors[f.label] ? [typed, live.errors[f.label]] : undefined) : state === "error" && !discarded ? f.error : undefined;
+  const changed = live ? live.changed.includes(f.label) : state !== "visitor" && !discarded && f.edit !== undefined;
+  const value = live ? typed : state === "visitor" ? f.value : (error?.[0] ?? (changed ? f.edit! : f.value));
+  const asText = !live && (state === "visitor" || !!form);
   return (
     <div className="flex gap-(--space-8) items-center py-[14px] border-b border-border-default">
       <div className="flex-1 min-w-px flex flex-col gap-[2px]">
@@ -148,7 +164,7 @@ function Row({ f, state, discarded }: { f: Field; state: LimitsState; discarded:
         <p className="type-label text-text-secondary">{f.hint}</p>
       </div>
       <div className="flex flex-col gap-(--space-1) items-end">
-        {state === "visitor" ? (
+        {asText ? (
           <p className="flex gap-(--space-2) items-center w-[240px] py-[10px]">
             <span className="flex-1 type-num text-text-primary">{value}</span>
             <span className="type-label text-text-secondary">{f.unit}</span>
@@ -161,7 +177,19 @@ function Row({ f, state, discarded }: { f: Field; state: LimitsState; discarded:
           >
             {error && <Mark kind="unknown" size={18} />}
             <span className="sr-only">{f.label}</span>
-            <span className="flex-1 min-w-px type-num text-text-primary">{value}</span>
+            {live ? (
+              <input
+                className="flex-1 min-w-px bg-transparent type-num text-text-primary"
+                aria-label={`${f.label}, ${f.unit}`}
+                inputMode="decimal"
+                value={value}
+                aria-invalid={!!error}
+                disabled={!!live.busy}
+                onChange={(e) => live.set(f.label, e.target.value)}
+              />
+            ) : (
+              <span className="flex-1 min-w-px type-num text-text-primary">{value}</span>
+            )}
             <span className="type-label text-text-secondary">{f.unit}</span>
           </label>
         )}
@@ -190,13 +218,14 @@ function GroupHead({ mark, title, intro }: { mark: MarkKind; title: string; intr
 }
 
 /** live: the chain snapshot (read only until F3); unlinked: live mode with no account known, so this is the sample. */
-/** owner: live mode with the owner connected (role from the wallet); the edit form itself is not wired yet. */
-export function LimitsView({ state, live, unlinked, owner }: { state: LimitsState; live?: Snapshot; unlinked?: boolean; owner?: boolean }) {
+/** owner: live mode with the owner connected (role from the wallet); form: the editable fields, live owner only. */
+export function LimitsView({ state, live, unlinked, owner, form }: { state: LimitsState; live?: Snapshot; unlinked?: boolean; owner?: boolean; form?: LimitsForm }) {
   const role: Role = owner || state !== "visitor" ? "owner" : "visitor";
   const v = live ? liveValues(live) : null;
+  const p = live ? pose(live, false).pose : "Walking";
   const [discarded, setDiscarded] = useState(false);
   return (
-    <AppShell tab="limits" role={role} paused={live?.paused} capsule={<PangoCapsule words="All clear" />}>
+    <AppShell tab="limits" role={role} paused={live?.paused} capsule={<PangoCapsule pose={p} words={live?.paused ? "Paused" : live?.stocks.some((_, i) => stockState(live, i).stopped) ? "Price too old" : "All clear"} />}>
       <div className="flex flex-col gap-(--space-12) px-[120px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
           <h1 className="type-h1 text-text-primary">Your limits are the hard edges.</h1>
@@ -221,14 +250,14 @@ export function LimitsView({ state, live, unlinked, owner }: { state: LimitsStat
               </p>
             </div>
           ))}
-          <Mascot pose="Walking" size={140} />
+          <Mascot pose={p} size={140} />
         </section>
 
         {groups.map((g) => (
           <section key={g.title} className="flex flex-col" aria-label={g.title}>
             <GroupHead mark={g.mark} title={g.title} intro={g.intro} />
             {g.fields.map((f) => (
-              <Row key={f.label} f={v ? { ...f, value: v.values[f.label] ?? f.value } : f} state={state} discarded={discarded} />
+              <Row key={f.label} f={v ? { ...f, value: v.values[f.label] ?? f.value } : f} state={state} discarded={discarded} form={form} />
             ))}
           </section>
         ))}
@@ -237,19 +266,37 @@ export function LimitsView({ state, live, unlinked, owner }: { state: LimitsStat
           <GroupHead mark="allowance" title="Wallet ceiling" intro="An outer cap set in your wallet, not here. Changing it asks for a new spend permission." />
           <div className="flex gap-(--space-4) items-center py-[14px]">
             <p className="flex-1 type-body-strong text-text-primary">{v?.ceiling ?? "300 tUSDC a day, plus 0.5 shares a day of each stock for sells"}</p>
+            {/* "Change in wallet" is hidden until the agent can find a permission of any allowance (Dec 5, D39). */}
             {role === "owner" && (
-              <>
-                <Button variant="secondary">Change in wallet</Button>
-                <Link href="/overview?confirm=revoke" className={buttonLook("ghost")}>
-                  Revoke
-                </Link>
-              </>
+              <Link href="/overview?confirm=revoke" className={buttonLook("ghost")}>
+                Revoke
+              </Link>
             )}
           </div>
         </section>
       </div>
 
-      {state !== "visitor" && !discarded && (
+      {form && (form.changed.length > 0 || form.busy || form.note) && (
+        <div className="fixed left-[120px] bottom-[56px] flex gap-(--space-4) items-center px-(--space-6) py-[14px] rounded-full bg-bg-glass backdrop-blur-[6px] drop-shadow-glass" role="region" aria-label="Unsaved changes">
+          <p className="type-body text-text-primary whitespace-nowrap" role="status">
+            {form.note ??
+              (Object.keys(form.errors).length
+                ? `Fix ${Object.keys(form.errors).length} limits before saving. Nothing was sent to your wallet.`
+                : `${form.changed.length} changes. Saving is a quick wallet confirmation, test gas only. Money does not move.`)}
+          </p>
+          {form.changed.length > 0 && (
+            <>
+              <Button variant="ghost" onClick={form.discard} disabled={!!form.busy}>
+                Discard
+              </Button>
+              <Button onClick={form.save} disabled={!!form.busy || Object.keys(form.errors).length > 0}>
+                {form.busy ?? "Save in wallet"}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {!form && state !== "visitor" && !discarded && (
         <div className="fixed left-[120px] bottom-[56px] flex gap-(--space-4) items-center px-(--space-6) py-[14px] rounded-full bg-bg-glass backdrop-blur-[6px] drop-shadow-glass" role="region" aria-label="Unsaved changes">
           <p className="type-body text-text-primary whitespace-nowrap">
             {state === "error"

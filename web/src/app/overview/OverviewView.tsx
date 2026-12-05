@@ -67,7 +67,7 @@ function Hero({ owner, d }: { owner: boolean; d: OverviewData }) {
       </div>
       <Image src={`${H}/pool.svg`} width={150} height={90} alt="" className="absolute left-[960px] top-[250px]" />
       <p className="absolute left-[968px] top-[432px] type-label-mono text-text-primary">Test swap pool</p>
-      <Mascot pose="Walking" size={170} className="absolute left-[820px] top-[200px]" />
+      <Mascot pose={d.pose ?? "Walking"} size={170} className="absolute left-[820px] top-[200px]" />
       <div className="absolute left-[930px] top-[24px] w-[300px] flex flex-col gap-[6px]">
         <p className="type-body text-text-primary">Every trade goes out through the gate and comes straight back, in one transaction. Nothing stays behind.</p>
         <p className="flex gap-[6px] items-center type-label text-text-secondary whitespace-nowrap">
@@ -150,7 +150,7 @@ export function OverviewView({ role, state, confirm, data, unlinked, action, clo
   const owner = role === "owner";
   const d = data ?? sampleOverview(state);
   return (
-    <AppShell tab="overview" role={role} paused={paused} account={account} capsule={<PangoCapsule words={d.capsule} />}>
+    <AppShell tab="overview" role={role} paused={paused} account={account} capsule={<PangoCapsule pose={d.pose} words={d.capsule} />}>
       <div className="flex flex-col gap-(--space-12) px-[120px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
           <h1 className="type-h1 text-text-primary">{owner ? "Your money never left your wallet." : "This account’s money never left its wallet."}</h1>
