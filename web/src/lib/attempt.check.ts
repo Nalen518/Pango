@@ -1,13 +1,16 @@
 // Self-check for the attempt mapper against the agent's real Base Sepolia attempts (SEPOLIA.md numbers).
 // Run with the agent up:  node web/src/lib/attempt.check.ts   (Node 24 strips the types itself)
 import assert from "node:assert/strict";
-import { fixed, toReceipt, toStub, reply } from "./attempt.ts";
+import { fixed, toReceipt, toStub, reply, txUrl } from "./attempt.ts";
 import type { Attempt } from "./api.ts";
 
 assert.equal(fixed("182400000000000000000", 18, 2), "182.40");
 assert.equal(fixed("184224000000000000000", 18, 2), "184.22");
 assert.equal(fixed("50000000", 6, 2), "50.00");
 assert.equal(fixed("300000000000000000", 18, 4), "0.3000");
+// the proof link is built from the hash only; anything else gets no link
+assert.equal(txUrl(`0x${"ab".repeat(32)}`), `https://sepolia.basescan.org/tx/0x${"ab".repeat(32)}`);
+for (const bad of ["0x12", `0x${"ab".repeat(32)}/../evil`, "https://evil.example/tx/0x1", ""]) assert.equal(txUrl(bad), undefined);
 
 const url = process.env.NEXT_PUBLIC_AGENT_API_URL ?? "http://127.0.0.1:8000";
 const { items } = (await (await fetch(`${url}/attempts?limit=50`)).json()) as { items: Attempt[] };

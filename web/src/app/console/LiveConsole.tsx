@@ -5,7 +5,7 @@ import type { Role } from "@/components/AppShell";
 import { Notice } from "@/components/Notice";
 import { api, ApiError, terminal, type Attempt } from "@/lib/api";
 import { sidePanel } from "@/lib/account";
-import { reply, resultOf, toReceipt, toStub } from "@/lib/attempt";
+import { reply, resultOf, toReceipt, toStub, txUrl } from "@/lib/attempt";
 import { useShownAccount, useSnapshot } from "@/lib/useAccount";
 import { useIsOwner } from "@/lib/useWallet";
 import { stateGroups } from "@/lib/states";
@@ -27,7 +27,7 @@ function viewOf(a: Attempt): View {
     bubble: r.lines,
     working: r.working,
     verdict: r.verdict,
-    chips: a.tx ? [a.tx.status === "reverted" ? "Refused trade on Basescan" : "Trade on Basescan", modeChip[a.mode], a.tx.explorerUrl ?? undefined] : undefined,
+    chips: a.tx ? [a.tx.status === "reverted" ? "Refused trade on Basescan" : "Trade on Basescan", modeChip[a.mode], txUrl(a.tx.hash)] : undefined,
     menu: "shown",
     result: receipt ? "full" : "slot",
     receipt,

@@ -32,7 +32,7 @@ const host = (url: string) => {
 };
 
 /** The page's data from a report. Note slots 0 to 2 thread to the first stock, 3 and 4 to the second. */
-function toData(r: Report, onChain: string, fetched: string, problems: string[], setAt: bigint | undefined): ResearchData {
+function toData(r: Report, onChain: string, fetched: string, problems: string[], setAt: bigint | undefined, verified: boolean): ResearchData {
   const tickers = r.signals.map((s) => s.ticker).slice(0, 2);
   const notes: ResearchData["notes"] = [null, null, null, null, null];
   r.signals.slice(0, 2).forEach((s, k) => {
@@ -53,7 +53,8 @@ function toData(r: Report, onChain: string, fetched: string, problems: string[],
       band: [Math.max(0, pct(base - band)), Math.min(50, pct(base + band))] as [number, number],
       bounds: [pct(b.minBps), pct(b.maxBps)] as [number, number],
       reason: r.reasons[t]?.text ?? "",
-      sources: (r.reasons[t]?.sources ?? []).map((u): [string, string] => [host(u), u]),
+      // An unverified report may have been swapped: show where its sources point, but never link to them.
+      sources: (r.reasons[t]?.sources ?? []).map((u): [string, string] => [host(u), verified && /^https:\/\//.test(u) ? u : "#"]),
     };
   });
   const sig = (t: string) => r.signals.find((s) => s.ticker === t);
@@ -91,7 +92,7 @@ export function LiveResearch({ account }: { role?: Role; account?: string }) {
   const role: Role = useIsOwner(shown) ? "owner" : "visitor";
   const c = useResearch(snap);
   if ((c.state === "verified" || c.state === "mismatch") && c.report)
-    return <ResearchView role={role} verified={c.state === "verified"} data={toData(c.report, c.onChain, c.fetched, c.problems, snap?.lastTargetsAt)} />;
+    return <ResearchView role={role} verified={c.state === "verified"} data={toData(c.report, c.onChain, c.fetched, c.problems, snap?.lastTargetsAt, c.state === "verified")} />;
   if (c.state === "mismatch") {
     const m = card("research hash mismatch");
     return (

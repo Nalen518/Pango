@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Notice } from "@/components/Notice";
 import { AppShell } from "@/components/AppShell";
 import { api, ApiError, terminal, type Attempt } from "@/lib/api";
-import { claimText, fixed, toReceipt, tradeText } from "@/lib/attempt";
+import { claimText, fixed, toReceipt, tradeText, txUrl } from "@/lib/attempt";
 import { stateGroups } from "@/lib/states";
 import { ReceiptView, type Section } from "./ReceiptView";
 
@@ -20,7 +20,7 @@ function sections(a: Attempt, guard?: string, explorer?: string | null): Section
         mark: "proof",
         title: "On chain",
         rows: [
-          ["Transaction", short(tx.hash), "link", tx.explorerUrl ?? undefined],
+          ["Transaction", short(tx.hash), "link", txUrl(tx.hash)],
           ["Network", "Base Sepolia, chain 84532"],
           ...(tx.blockNumber ? [["Block", tx.blockNumber.toLocaleString("en-US")] as Section["rows"][number]] : []),
           ["Status", tx.status === "reverted" ? (a.mode === "proof" ? "reverted, on purpose (proof mode)" : "reverted") : tx.status === "success" ? "confirmed" : tx.status],
@@ -97,7 +97,7 @@ export function LiveReceipt({ id }: { id: string }) {
       receipt={receipt}
       sections={sections(a, config.data?.contracts.guard, config.data?.explorer)}
       nav={{ newer: i > 0 ? ids[i - 1] : undefined, older: i >= 0 ? ids[i + 1] : undefined, position: i >= 0 ? `Receipt ${ids.length - i} of ${ids.length}` : "" }}
-      explorerUrl={a.tx?.explorerUrl ?? undefined}
+      explorerUrl={a.tx ? txUrl(a.tx.hash) : undefined}
     />
   );
 }

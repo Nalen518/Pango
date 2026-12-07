@@ -6,6 +6,9 @@ import type { MarkKind } from "@/components/Mark";
 import type { Attempt } from "./api";
 
 /** A raw integer string with `dec` decimals, shown with `dp` decimals, rounded half up (189.6999… shows 189.70). */
+/** Basescan link built here from the hash, never taken from the agent: the proof link must not depend on the server. */
+export const txUrl = (hash: string) => (/^0x[0-9a-fA-F]{64}$/.test(hash) ? `https://sepolia.basescan.org/tx/${hash}` : undefined);
+
 export function fixed(raw: string, dec: number, dp: number): string {
   const v = BigInt(raw);
   const neg = v < 0n;
@@ -105,7 +108,7 @@ export function toReceipt(a: Attempt): ReceiptData | null {
         ? [["spent", `${usdc(a.proposal!.amount)} tUSDC`], ["received", "shares, see the transaction"]]
         : [["sold", `${shares(a.proposal!.amount)} shares`], ["received", "tUSDC, see the transaction"]]
       : [["spent", "0.00 tUSDC"], ["received", "0 shares"], ["your wallet", "unchanged"]],
-    proof: a.tx ? { label: a.tx.status === "pending" ? "pending" : "proof", hash: `${a.tx.hash.slice(0, 6)}…${a.tx.hash.slice(-4)}`, href: a.tx.explorerUrl ?? undefined } : undefined,
+    proof: a.tx ? { label: a.tx.status === "pending" ? "pending" : "proof", hash: `${a.tx.hash.slice(0, 6)}…${a.tx.hash.slice(-4)}`, href: txUrl(a.tx.hash) } : undefined,
     next: a.mode === "simulated" ? "Today’s test gas is used up. Real sends resume at 00:00 UTC." : nextLine[result],
   };
 }
