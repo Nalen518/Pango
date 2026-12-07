@@ -7,7 +7,6 @@ import { ADDR, STOCKS } from "@/lib/chain";
 
 // For agent builders (Dec 5): how another agent plugs into PangoGuard. Facts from API-CONTRACT §2 and §6.5.
 // Landing look, no app shell. Code blocks follow LandingBuilders; on-screen copy has no dashes or semicolons.
-const GUARD_CODE = "https://github.com/Nalen518/Pango/blob/main/contracts/src/PangoGuard.sol";
 const scan = (a: string) => `https://sepolia.basescan.org/address/${a}`;
 
 const steps: { mark: MarkKind; title: string; body: string; code: [string, string][] }[] = [
@@ -131,7 +130,13 @@ export default function IntegratePage() {
         <ul className="flex flex-col">
           {addresses.map(([name, a]) => (
             <li key={a} className="flex gap-(--space-6) items-center py-[14px] border-b border-border-default">
-              <span className="flex-1 type-body-strong text-text-primary">{name}</span>
+              {a === ADDR.guard ? (
+                <Link href="/guard" className="flex-1 type-body-strong text-proof-link underline">
+                  {name}
+                </Link>
+              ) : (
+                <span className="flex-1 type-body-strong text-text-primary">{name}</span>
+              )}
               <a href={scan(a)} className="type-num-sm text-proof-link underline">
                 {a}
               </a>
@@ -139,9 +144,9 @@ export default function IntegratePage() {
           ))}
         </ul>
         <p className="flex gap-(--space-3) items-center pt-(--space-6)">
-          <a href={GUARD_CODE} className={buttonLook()}>
+          <Link href="/guard" className={buttonLook()}>
             Read the guard code
-          </a>
+          </Link>
           <Link href="/console" className={buttonLook("secondary")}>
             Watch the guard refuse a trick
           </Link>

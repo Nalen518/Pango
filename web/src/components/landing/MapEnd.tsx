@@ -167,9 +167,9 @@ export function LandingClosing() {
         <Link href="/console" className={buttonLook()}>
           Try to trick Pango
         </Link>
-        <a href="https://github.com/Nalen518/Pango/blob/main/contracts/src/PangoGuard.sol" className={buttonLook("secondary")}>
+        <Link href="/guard" className={buttonLook("secondary")}>
           Read the guard code
-        </a>
+        </Link>
       </p>
     </section>
   );
