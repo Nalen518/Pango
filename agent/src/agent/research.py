@@ -6,7 +6,13 @@ the owner's bounds; with no model the proposal is the baseline.
 """
 
 import json
+import logging
 import time
+import xml.etree.ElementTree as ET  # expat in Python 3.11 refuses entity-expansion bombs
+from urllib import request as urlrequest
+from datetime import timezone
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlparse
 
 from eth_utils import keccak
 from web3 import Web3
@@ -14,6 +20,7 @@ from web3 import Web3
 SCORING_VERSION = "score-v1"
 BASE_BPS = 3500  # SRD example: 35% each of two stocks, 30% USDC
 LLM_BAND_BPS = 1000
+log = logging.getLogger("pango")
 MAINNET_FEEDS = {  # read-only mainnet reference feeds (API-CONTRACT 6.2)
     "NVDA": "0x04689a41629776563E6822F76f2e57D148d28513",
     "AAPL": "0x787f13dEa48Db0897CbCDD985de77809D837F988",
@@ -138,11 +145,104 @@ def nav_premium(symbol: str) -> dict:
     return {"status": "unavailable", "bps": None, "reason": "not used for test tokens"}
 
 
+# ---- news (D43). Only these fixed sources are read, never a link from a visitor. A headline is a hint, not a fact:
+# what moves money is checked on chain (split -> the token's pending multiplier, price -> the guard's fair-value check).
+SEC_CIK = {"NVDA": 1045810, "AAPL": 320193}
+COMPANY = {"NVDA": "NVIDIA", "AAPL": "Apple"}
+TRUSTED = {"reuters.com", "bloomberg.com", "cnbc.com", "wsj.com", "apnews.com", "ft.com", "marketwatch.com",
+           "barrons.com", "finance.yahoo.com", "investors.com", "fool.com", "forbes.com", "businessinsider.com"}
+SEC_ITEMS = {"1.01": "material agreement", "2.02": "quarterly results", "5.02": "officer or director change",
+             "5.03": "charter or bylaw change", "5.07": "shareholder vote", "7.01": "public disclosure", "8.01": "other event"}
+NEWS_PER_SOURCE = 3
+SEC = "SEC EDGAR"  # its 8-K rows are category labels: listed as sources, never tagged
+_UA = {"User-Agent": "Pango-demo research (hackathon testnet project)", "Accept-Encoding": "identity"}
+
+
+def _get(url: str) -> bytes:
+    for attempt in (1, 2):  # one retry: Google News answers an odd request with an error now and then
+        try:
+            with urlrequest.urlopen(urlrequest.Request(url, headers=_UA), timeout=10) as r:
+                return r.read(2_000_000)  # a feed larger than this is cut, then fails to parse: recorded as no news
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(2)
+
+
+def _host(url: str) -> str:
+    h = urlparse(url).hostname or ""
+    return h[4:] if h.startswith("www.") else h
+
+
+def parse_edgar(data: dict, cik: int) -> list[dict]:
+    """SEC submissions JSON -> the latest 8-K filings: the company's own official announcements (a real split is here)."""
+    r, out = data["filings"]["recent"], []
+    for i, form in enumerate(r["form"]):
+        if form != "8-K" or len(out) == NEWS_PER_SOURCE:
+            continue
+        what = [SEC_ITEMS[c] for c in r["items"][i].split(",") if c in SEC_ITEMS] or ["filing"]
+        out.append({"title": f"8-K: {', '.join(what)}", "publishedAt": f"{r['filingDate'][i]}T00:00:00Z", "source": SEC,
+                    "url": f"https://www.sec.gov/Archives/edgar/data/{cik}/{r['accessionNumber'][i].replace('-', '')}/"
+                           f"{r['primaryDocument'][i]}"})
+    return out
+
+
+def parse_headlines(xml: bytes) -> list[dict]:
+    """Google News RSS -> headlines from TRUSTED outlets only (by the publisher url the feed names)."""
+    out = []
+    for it in ET.fromstring(xml).iterfind("./channel/item"):
+        src = it.find("source")
+        link = it.findtext("link") or ""
+        if src is None or _host(src.get("url", "")) not in TRUSTED or not link.startswith("https://"):
+            continue
+        title = (it.findtext("title") or "").removesuffix(f" - {src.text}")[:200]
+        when = parsedate_to_datetime(it.findtext("pubDate") or "").astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        out.append({"title": title, "url": link, "publishedAt": when, "source": src.text or ""})
+        if len(out) == NEWS_PER_SOURCE:
+            break
+    return out
+
+
+def fetch_news(ticker: str) -> list[dict]:
+    out = []
+    for name, read in ((SEC, lambda: parse_edgar(json.loads(_get(f"https://data.sec.gov/submissions/CIK{SEC_CIK[ticker]:010d}.json")),
+                                     SEC_CIK[ticker])),
+                       ("Google News", lambda: parse_headlines(_get(f"https://news.google.com/rss/search?q={COMPANY[ticker]}+stock"
+                                              "&hl=en-US&gl=US&ceid=US:en")))):
+        try:
+            out += read()
+        except Exception as e:  # noqa: BLE001 - one source down means fewer items, never a failed run
+            log.warning("news source %s unavailable for %s: %s %s", name, ticker, type(e).__name__, getattr(e, "code", ""))
+    return out
+
+
+NEWS_STEP_BPS, NEWS_CAP_BPS = 100, 300  # one point per net headline, at most 3 points: well inside the 10-point band
+
+
+def news_nudge(news: list[dict], tags: list[str], split_pending: bool) -> tuple[int, str]:
+    """The model's tags (up / down / neutral, one per item) -> (bps nudge, reason text written here, not by the model).
+    A headline that claims a split counts only if the split is scheduled on the token itself."""
+    up = down = ignored = 0
+    for n, tag in zip(news, tags):
+        if "split" in n["title"].lower() and not split_pending:
+            n["tag"], ignored = "ignored", ignored + 1
+            continue
+        n["tag"] = tag
+        up, down = up + (tag == "up"), down + (tag == "down")
+    bps = clamp((up - down) * NEWS_STEP_BPS, -NEWS_CAP_BPS, NEWS_CAP_BPS)
+    text = (f"{len(news)} headlines read: {up} positive, {down} negative. "
+            + (f"Moved {'up' if bps > 0 else 'down'} {abs(bps) // 100} point{'s' * (abs(bps) != 100)} from the score."
+               if bps else "No change from the score."))
+    if ignored:
+        text += f" {ignored} split claim{'s' * (ignored > 1)} not scheduled on chain, ignored."
+    return bps, text
+
+
 def gather_signals(tickers: list[dict], mainnet_rpc: str) -> list[dict]:
     return [{"ticker": t["ticker"], "token": t["token"], "feedMomentum": feed_momentum(mainnet_rpc, t["ticker"]),
              "navPremium": nav_premium(t["ticker"]),
              "corporateAction": t.get("corporateAction", {"pending": False, "effectiveAt": 0, "newUIMultiplier": str(10**18)}),
-             "news": []} for t in tickers]
+             "news": fetch_news(t["ticker"]) if t["ticker"] in SEC_CIK else []} for t in tickers]
 
 
 def now_iso() -> str:

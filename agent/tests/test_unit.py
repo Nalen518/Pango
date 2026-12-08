@@ -232,6 +232,44 @@ def test_check_report_catches_tampering():
     assert any("band" in p or "baseline" in p for p in probs) and any("bounds" in p for p in probs)
 
 
+# ------------------------------------------------------------------ research news (D43)
+def test_edgar_keeps_8k_filings_with_their_official_link():
+    recent = {"form": ["10-Q", "8-K", "8-K"], "items": ["", "2.02,9.01", "9.01"], "filingDate": ["2026-01-01", "2026-11-17", "2026-11-12"],
+              "accessionNumber": ["0-0", "0001045810-26-000123", "x-y"], "primaryDocument": ["a", "nvda-8k.htm", "b"]}
+    out = research.parse_edgar({"filings": {"recent": recent}}, 1045810)
+    assert [n["title"] for n in out] == ["8-K: quarterly results", "8-K: filing"]
+    assert out[0]["publishedAt"] == "2026-11-17T00:00:00Z"
+    assert out[0]["url"] == "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000123/nvda-8k.htm"
+
+
+def test_headlines_only_from_trusted_outlets_with_https_links():
+    def item(title, src, url, link="https://news.google.com/a"):
+        return f"<item><title>{title} - {src}</title><link>{link}</link><pubDate>Mon, 07 Dec 2026 21:11:00 GMT</pubDate><source url='{url}'>{src}</source></item>"
+    xml = ("<rss><channel>" + item("Chips up", "Reuters", "https://www.reuters.com") + item("NVDA 10-for-1 split!", "Hoax Blog", "https://hoax.example")
+           + item("Bad link", "CNBC", "https://www.cnbc.com", link="javascript:alert(1)") + "</channel></rss>").encode()
+    out = research.parse_headlines(xml)
+    assert [(n["title"], n["source"], n["publishedAt"]) for n in out] == [("Chips up", "Reuters", "2026-12-07T21:11:00Z")]
+
+
+def test_news_nudge_is_small_and_ignores_split_claims_not_on_chain():
+    news = [{"title": t} for t in ("Chips up", "Orders up", "NVDA 10-for-1 split", "Fine", "Great", "Huge")]
+    bps, text = research.news_nudge(news, ["up"] * 6, split_pending=False)
+    assert bps == research.NEWS_CAP_BPS and news[2]["tag"] == "ignored" and "split claim not scheduled on chain" in text
+    assert research.news_nudge([{"title": "NVDA 10-for-1 split"}], ["up"], split_pending=True)[0] == 100
+    assert research.news_nudge([{"title": "a"}, {"title": "b"}], ["up", "down"], False) == (0, "2 headlines read: 1 positive, 1 negative. No change from the score.")
+    r = make_report(llm_proposal={"NVDA": 3531 + bps, "AAPL": 3485 - bps})  # a news proposal passes the viewer's check
+    assert research.check_report(r) == []
+
+
+def test_tag_news_rejects_answers_that_do_not_fit():
+    from agent import llm
+    s = SimpleNamespace(llm_api_key="k", llm_model="m")
+    assert llm.tag_news("NVIDIA", ["a", "b"], s, transport=lambda *a: {"tags": ["up", "down"]}) == ["up", "down"]
+    assert llm.tag_news("NVIDIA", ["a", "b"], s, transport=lambda *a: {"tags": ["up"]}) is None  # wrong count
+    assert llm.tag_news("NVIDIA", ["a"], s, transport=lambda *a: {"tags": ["buy now"]}) is None  # outside the enum
+    assert llm.tag_news("NVIDIA", ["a"], SimpleNamespace(llm_api_key=None), transport=lambda *a: 1 / 0) is None  # no key, no call
+
+
 # ------------------------------------------------------------------ builder code suffix (ERC-8021)
 def test_builder_code_suffix_matches_the_doc_example():
     assert builder_suffix("bc_b7k3p9da").hex() == "62635f62376b33703964610b0080218021802180218021802180218021"

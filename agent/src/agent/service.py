@@ -233,20 +233,45 @@ class Agent:
     def research_run(self) -> str:
         """Gather signals, score, store the report, commit the targets. -> the research hash."""
         c, o = self.chain, self.chain.owner
-        tickers = [{"ticker": k, "token": s.token} for k, s in c.stocks.items()]
-        bounds = {}
+        tickers, bounds = [], {}
         for k, s in c.stocks.items():
             lo, hi = c.guard.functions.weightBounds(o, s.token).call()
             bounds[k] = {"minBps": lo, "maxBps": hi}
+            b = c.b20(s.token).functions
+            eff = b.effectiveAt().call()
+            tickers.append({"ticker": k, "token": s.token, "corporateAction": {  # pending <=> effectiveAt > now (spike S1)
+                "pending": eff > c.now(), "effectiveAt": eff, "newUIMultiplier": str(b.newUIMultiplier().call())}})
         signals = research.gather_signals(tickers, os.environ.get("BASE_MAINNET_RPC_URL", "https://mainnet.base.org"))
         report = research.build_report(chain_id=c.chain_id, guard=c.guard.address, bounds=bounds, signals=signals,
-                                       created_at=research.now_iso())
+                                       created_at=research.now_iso(), **self._news_view(signals, bounds))
         body = research.canonical(report)
         h = research.report_hash(body)
         self.store.save_research(h, body)
         self.exec.send_fn(c.guard.functions.setTargets(
             o, [c.stocks[k].token for k in report["weightsBps"]], list(report["weightsBps"].values()), bytes.fromhex(h[2:])))
         return h
+
+    def _news_view(self, signals: list[dict], bounds: dict) -> dict:
+        """The model tags each headline; code turns the tags into a small nudge on the baseline and writes the reason
+        (D43). With no tags for any stock the baseline is the proposal. build_report clamps to band and bounds."""
+        base = research.score(signals, bounds)
+        proposal, reasons, tagged = {}, {}, False
+        for sig in signals:
+            t, news = sig["ticker"], sig["news"]
+            heads = [n for n in news if n["source"] != research.SEC]
+            tags = llm.tag_news(research.COMPANY.get(t, t), [n["title"] for n in heads], self.s)
+            if tags is None:
+                proposal[t] = base[t]
+                reasons[t] = {"text": f"{len(news)} news items listed, not scored: the score-v1 baseline stands.",
+                              "sources": [n["url"] for n in news]}
+                continue
+            tagged = True
+            bps, text = research.news_nudge(heads, tags, sig["corporateAction"]["pending"])
+            proposal[t] = base[t] + bps
+            reasons[t] = {"text": text, "sources": [n["url"] for n in news if n.get("tag") != "ignored"]}
+        if not tagged:
+            return {"reasons": reasons} if any(sig["news"] for sig in signals) else {}
+        return {"llm_proposal": proposal, "reasons": reasons, "llm": {"provider": "openrouter", "model": self.s.llm_model}}
 
     # ------------------------------------------------------------ rebalance (SRD FR-A8)
     def rebalance_once(self, run_id: str) -> tuple[str, list[str]]:
