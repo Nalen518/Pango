@@ -236,6 +236,12 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
             raise ApiError(503, "chain_unavailable", "the agent could not submit the approval") from None
         return {"ok": True, "token": token}
 
+    @app.get("/permissions")
+    def get_permissions():
+        """D39: the permissions the agent trades with, so the web can find a re-grant of any allowance. Public: the same
+        structs are in the manager's approve calls on chain. Signatures are never returned."""
+        return {"items": store.list_permissions(chain.owner) if chain.owner else []}
+
     @app.get("/attacks")
     def attacks():
         return [p.public() for p in PRESETS]

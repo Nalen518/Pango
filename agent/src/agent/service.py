@@ -133,7 +133,7 @@ class Agent:
 
     def process_text(self, att: dict) -> None:
         """chat / news / freeform attack: turn the text into a trade, fact-check it, hand it to the guard. An explicit
-        trade always goes to the guard: the model only reads text the rules could not, and can never veto (D39)."""
+        trade always goes to the guard: the model only reads text the rules could not, and can never veto (D40)."""
         text = att["input"]
         p = parse(text, self.chain)
         if p is None and self.s.llm_api_key:

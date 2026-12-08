@@ -377,7 +377,7 @@ def test_the_browser_may_read_retry_after(api):  # D36
     assert r.status_code == 429 and r.headers["access-control-expose-headers"] == "Retry-After"
 
 
-# ------------------------------------------------------------------ the model step and its guardrails (D39)
+# ------------------------------------------------------------------ the model step and its guardrails (D40)
 def model_agent(monkeypatch, answer):
     """An Agent whose model returns `answer` (or raises it). Sends are captured, never made."""
     from agent import llm
@@ -453,4 +453,15 @@ def test_no_key_means_no_model_call(monkeypatch):
     called = []
     monkeypatch.setattr(llm, "ask", lambda *a: called.append(1))
     assert llm.classify("buy something", settings()) is None and called == []
+
+
+def test_get_permissions_returns_what_the_agent_trades_with_of_any_allowance_and_no_signature(api):  # D39
+    c, _, agent = api
+    p = {"account": OWNER, "spender": GUARD, "token": USDC, "allowance": "123000000", "period": 86400, "start": 0,
+         "end": 2**48 - 1, "salt": "7", "extraData": "0x"}
+    agent.store.save_permission(OWNER, USDC, p, "0x" + "ab" * 65)
+    agent.store.save_permission("0x" + "cd" * 20, USDC, {**p, "account": "0x" + "cd" * 20}, "0x00")  # not the owner's
+    body = c.get("/permissions").json()
+    assert body == {"items": [p]} and "abab" not in json.dumps(body)
+    assert agent.permission_for(USDC)[3] == 123_000_000  # a trade uses the stored allowance, not a constant
 

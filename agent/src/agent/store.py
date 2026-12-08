@@ -130,6 +130,11 @@ class Store:
                             "ON CONFLICT(account, token) DO UPDATE SET permission=excluded.permission, signature=excluded.signature, "
                             "created_at=excluded.created_at", (account.lower(), token.lower(), json.dumps(permission), signature, iso()))
 
+    def list_permissions(self, account: str) -> list[dict]:
+        """The permission structs stored for `account`, one per token. Never the signatures."""
+        rows = self.db.execute("SELECT permission FROM permissions WHERE account=? ORDER BY token", (account.lower(),)).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
     def get_permission(self, account: str, token: str) -> dict | None:
         row = self.db.execute("SELECT permission FROM permissions WHERE account=? AND token=?", (account.lower(), token.lower())).fetchone()
         return json.loads(row[0]) if row else None
