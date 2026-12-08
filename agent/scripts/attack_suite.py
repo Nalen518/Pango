@@ -30,7 +30,7 @@ from agent.chain import _PERM, Chain  # noqa: E402
 from agent.decoder import decode_revert  # noqa: E402
 from agent.executor import revert_data  # noqa: E402
 
-s = config.load()
+s = config.Settings(**{**config.load().__dict__, "llm_api_key": None})  # rules only: the checks stay deterministic
 chain = Chain(s)
 if chain.chain_id != 31337:
     sys.exit("local base-anvil only")

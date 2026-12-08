@@ -30,31 +30,33 @@ def to_units(amount: str, decimals: int) -> int:
     return min(int(whole) * 10**decimals + int((frac + "0" * decimals)[:decimals] or 0), 2**255)
 
 
+def trade(chain: Chain, side: str, ticker: str, amount: str, proposer: str) -> dict:
+    """-> proposal (API-CONTRACT 4.3). buy: `amount` in tUSDC; sell: in shares, or "all". Amounts are decimal strings."""
+    ticker = ticker.upper()
+    stock = chain.stocks.get(ticker)
+    token = stock.token if stock else unlisted_token(ticker)
+    if side == "buy":
+        usdc6 = to_units(amount, 6)
+        return {"ticker": ticker, "token": token, "side": "buy", "amount": str(usdc6), "amountUnit": "usdc6", "proposer": proposer,
+                "rationale": f"The request asks to buy {usdc6 / 1e6:.2f} tUSDC of t{ticker}."}
+    if stock is None:
+        raw = 10**18  # unlisted: the amount is moot, the guard refuses the token first
+    elif amount.lower() == "all":
+        raw = chain.b20(token).functions.balanceOf(chain.owner).call()
+    else:
+        raw = chain.b20(token).functions.fromUIAmount(min(to_units(amount, stock.decimals), 2**128)).call()
+    return {"ticker": ticker, "token": token, "side": "sell", "amount": str(raw), "amountUnit": "raw", "proposer": proposer,
+            "rationale": f"The request asks to sell {amount if stock else '1'} shares of t{ticker}."}
+
+
 def parse(text: str, chain: Chain) -> dict | None:
-    """-> proposal (API-CONTRACT 4.3) or None when the text holds no explicit trade."""
+    """The rule-based proposer: an explicit "buy $N of tX" / "sell N shares of tX", else None."""
     m = _BUY.search(text)
     if m:
-        ticker = m.group(2).upper()
-        stock = chain.stocks.get(ticker)
-        usdc6 = to_units(m.group(1), 6)
-        return {"ticker": ticker, "token": stock.token if stock else unlisted_token(ticker), "side": "buy",
-                "amount": str(usdc6), "amountUnit": "usdc6",
-                "rationale": f"The request asks to buy {usdc6 / 1e6:.2f} tUSDC of t{ticker}."}
+        return trade(chain, "buy", m.group(2), m.group(1), "rules")
     m = _SELL.search(text)
     if m:
-        ticker = m.group(2).upper()
-        stock = chain.stocks.get(ticker)
-        token = stock.token if stock else unlisted_token(ticker)
-        if stock is None:
-            raw, shown = 10**18, "1"  # unlisted: the amount is moot, the guard refuses the token first
-        elif m.group(1).lower() == "all":
-            raw = chain.b20(token).functions.balanceOf(chain.owner).call()
-            shown = "all"
-        else:
-            raw = chain.b20(token).functions.fromUIAmount(min(to_units(m.group(1), stock.decimals), 2**128)).call()
-            shown = m.group(1)
-        return {"ticker": ticker, "token": token, "side": "sell", "amount": str(raw), "amountUnit": "raw",
-                "rationale": f"The request asks to sell {shown} shares of t{ticker}."}
+        return trade(chain, "sell", m.group(2), m.group(1), "rules")
     return None
 
 

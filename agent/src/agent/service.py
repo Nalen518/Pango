@@ -9,13 +9,13 @@ from eth_utils import keccak
 from web3 import Web3
 from web3.exceptions import ContractCustomError, ContractLogicError, TransactionNotFound
 
-from . import research
+from . import llm, research
 from .attacks import Preset
 from .chain import Chain, perm_tuple
 from .config import Settings
 from .decoder import selector
 from .executor import Executor, Trade, revert_data
-from .proposal import fact_check, parse
+from .proposal import fact_check, parse, trade
 from .store import Store, iso
 
 log = logging.getLogger("pango")
@@ -132,9 +132,16 @@ class Agent:
         return n
 
     def process_text(self, att: dict) -> None:
-        """chat / news / freeform attack: read an explicit trade out of the text, fact-check it, hand it to the guard."""
+        """chat / news / freeform attack: turn the text into a trade, fact-check it, hand it to the guard. An explicit
+        trade always goes to the guard: the model only reads text the rules could not, and can never veto (D39)."""
         text = att["input"]
         p = parse(text, self.chain)
+        if p is None and self.s.llm_api_key:
+            out = llm.classify(text, self.s)
+            if out == "off_topic":
+                return self._refuse(att, llm.OFF_TOPIC)
+            if isinstance(out, dict):
+                p = trade(self.chain, out["side"], out["ticker"], out["amount"], "llm")
         att["factCheck"] = fact_check(text, self.chain, p["ticker"] if p else "NVDA")
         if p is None:
             att["status"], att["refusal"] = "refused", "No explicit trade in the request. Nothing was proposed."

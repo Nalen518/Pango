@@ -31,6 +31,9 @@ class Settings:
     builder_code: str | None
     proof_mode: bool
     deployments_file: Path | None
+    llm_api_key: str | None = None  # OpenRouter; without it only the rule-based proposer runs (D28)
+    llm_model: str = "openai/gpt-5.6-luna"
+    llm_base_url: str = "https://openrouter.ai/api/v1"
 
 
 def load() -> Settings:
@@ -51,6 +54,9 @@ def load() -> Settings:
         builder_code=env("BUILDER_CODE") or None,
         proof_mode=env("PROOF_MODE", "true").lower() == "true",
         deployments_file=Path(env("DEPLOYMENTS_FILE")) if env("DEPLOYMENTS_FILE") else None,
+        llm_api_key=env("LLM_API_KEY") or None,
+        llm_model=env("LLM_MODEL") or "openai/gpt-5.6-luna",
+        llm_base_url=env("LLM_BASE_URL") or "https://openrouter.ai/api/v1",
     )
 
 

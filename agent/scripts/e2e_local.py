@@ -45,7 +45,7 @@ def check(label: str, cond: bool, detail: str = "") -> None:
     print(f"  PASS  {label}")
 
 
-s = config.load()
+s = config.Settings(**{**config.load().__dict__, "llm_api_key": None})  # rules only: the checks stay deterministic
 chain = Chain(s)
 check("chain is base-anvil 31337", chain.chain_id == 31337)
 app = create_app(s, chain)
