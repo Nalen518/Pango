@@ -181,7 +181,9 @@ export function LandingFooter() {
       <p className="flex gap-(--space-2) items-center whitespace-nowrap">
         <Mark kind="pango" size={24} />
         <span className="type-body-strong text-text-primary">Pango</span>
-        <span className="type-label text-text-secondary">Built on Base for Stocks Maxxing</span>
+        <span className="type-label text-text-secondary">
+          Built for <span className="text-base-blue">Base Stocks Maxxing</span>
+        </span>
       </p>
       <div className="flex flex-col gap-(--space-2) items-end">
         <p className="flex gap-(--space-6) type-label text-proof-link whitespace-nowrap">

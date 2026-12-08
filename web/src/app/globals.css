@@ -39,6 +39,7 @@
   --color-status-waiting-bg: #f6ebd6;
   --color-proof-link: #0052ff;
   --color-proof-bg: #e0e9ff;
+  --color-base-blue: #0000ff; /* Base brand blue, as on docs.agentstaq.xyz (Dec 8) */
 
   /* Spacing */
   --space-1: 4px;
