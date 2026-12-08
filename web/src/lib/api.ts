@@ -1,7 +1,8 @@
 // Agent service HTTP client (API-CONTRACT §4). Public endpoints only: admin calls must never reach the web bundle.
+import { AGENT_API } from "./chain";
 import { readReport, type Fetched } from "./research";
 
-export const AGENT_API = process.env.NEXT_PUBLIC_AGENT_API_URL ?? "http://127.0.0.1:8000";
+export { AGENT_API };
 
 export type Status = "proposed" | "preflight_failed" | "sent" | "confirmed" | "reverted" | "refused";
 export type Attempt = {

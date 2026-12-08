@@ -10,6 +10,7 @@ import { PlateMeter } from "@/components/PlateMeter";
 import { pose, stockState } from "@/lib/account";
 import { fixed } from "@/lib/attempt";
 import type { Snapshot } from "@/lib/chain";
+import { plateFor } from "@/lib/limits";
 
 // Limits (Figma 77:3 Owner, 77:492 Visitor, 95:413 Form error). Values from SAMPLE-DATA, or the chain (F2, read only).
 // Live with the owner connected, the fields are a form (lib/limits.ts) saved in one wallet transaction. The static
@@ -95,7 +96,6 @@ const groups: Group[] = [
 ];
 
 // One plate per 25 tUSDC of the limit. shortcut: SAMPLE-DATA values until phase 5 reads the day's totals from chain.
-const PLATE = 25;
 const meters: [used: number, limit: number, label: string, cap: string][] = [
   [150, 250, "Bought today", "limit"],
   [0, 150, "Sold today", "limit"],
@@ -145,6 +145,22 @@ export type LimitsForm = {
   save: () => void;
   busy?: string;
   note?: string;
+};
+
+/** D39: the owner's wallet ceiling editor (LiveLimits). One batch revokes the old permission and approves the new one. */
+export type CeilingForm = {
+  open: boolean;
+  value: string;
+  error?: string;
+  changed: boolean;
+  busy?: string;
+  note?: string;
+  unsent: boolean;
+  start: () => void;
+  set: (v: string) => void;
+  cancel: () => void;
+  save: () => void;
+  resend: () => void;
 };
 
 function Row({ f, state, discarded, form }: { f: Field; state: LimitsState; discarded: boolean; form?: LimitsForm }) {
@@ -219,7 +235,7 @@ function GroupHead({ mark, title, intro }: { mark: MarkKind; title: string; intr
 
 /** live: the chain snapshot (read only until F3); unlinked: live mode with no account known, so this is the sample. */
 /** owner: live mode with the owner connected (role from the wallet); form: the editable fields, live owner only. */
-export function LimitsView({ state, live, unlinked, owner, form }: { state: LimitsState; live?: Snapshot; unlinked?: boolean; owner?: boolean; form?: LimitsForm }) {
+export function LimitsView({ state, live, unlinked, owner, form, ceiling }: { state: LimitsState; live?: Snapshot; unlinked?: boolean; owner?: boolean; form?: LimitsForm; ceiling?: CeilingForm }) {
   const role: Role = owner || state !== "visitor" ? "owner" : "visitor";
   const v = live ? liveValues(live) : null;
   const p = live ? pose(live, false).pose : "Walking";
@@ -238,18 +254,23 @@ export function LimitsView({ state, live, unlinked, owner, form }: { state: Limi
         </header>
 
         <section className="flex items-end justify-between px-[40px] pt-[36px] pb-(--space-8) border border-border-default rounded-lg" aria-label="Used today">
-          {(v?.meters ?? meters).map(([used, limit, label, cap]) => (
-            <div key={label} className="flex flex-col gap-(--space-1) items-center">
-              <div className="relative h-[150px] w-[260px]">
-                <PlateMeter plates={limit / PLATE} filled={Math.floor(used / PLATE)} />
-                <p className="absolute inset-x-0 top-[70px] text-center type-num-display text-text-primary">{used}</p>
+          {(v?.meters ?? meters).map(([used, limit, label, cap]) => {
+            const size = plateFor(limit);
+            const plates = Math.ceil(limit / size); // uneven limits round up: 310 is 13 plates of 25
+            const filled = Math.min(plates, Math.floor(used / size));
+            return (
+              <div key={label} className="flex flex-col gap-(--space-1) items-center">
+                <div className="relative h-[150px] w-[260px]">
+                  <PlateMeter plates={plates} filled={filled} />
+                  <p className="absolute inset-x-0 top-[70px] text-center type-num-display text-text-primary">{used}</p>
+                </div>
+                <p className="type-body-strong text-text-primary">{label}</p>
+                <p className="type-label text-text-secondary">
+                  {filled} of {plates} plates of {size} · {cap} {limit} tUSDC
+                </p>
               </div>
-              <p className="type-body-strong text-text-primary">{label}</p>
-              <p className="type-label text-text-secondary">
-                {Math.floor(used / PLATE)} of {limit / PLATE} plates of {PLATE} · {cap} {limit} tUSDC
-              </p>
-            </div>
-          ))}
+            );
+          })}
           <Mascot pose={p} size={140} />
         </section>
 
@@ -266,13 +287,65 @@ export function LimitsView({ state, live, unlinked, owner, form }: { state: Limi
           <GroupHead mark="allowance" title="Wallet ceiling" intro="An outer cap set in your wallet, not here. Changing it asks for a new spend permission." />
           <div className="flex gap-(--space-4) items-center py-[14px]">
             <p className="flex-1 type-body-strong text-text-primary">{v?.ceiling ?? "300 tUSDC a day, plus 0.5 shares a day of each stock for sells"}</p>
-            {/* "Change in wallet" is hidden until the agent can find a permission of any allowance (Dec 5, D39). */}
+            {ceiling && !ceiling.open && (
+              <Button variant="ghost" onClick={ceiling.start} disabled={!!ceiling.busy}>
+                Change in wallet
+              </Button>
+            )}
             {role === "owner" && (
               <Link href="/overview?confirm=revoke" className={buttonLook("ghost")}>
                 Revoke
               </Link>
             )}
           </div>
+          {ceiling?.open && (
+            <div className="flex flex-col gap-(--space-2) items-start pb-[14px]">
+              <div className="flex gap-(--space-4) items-center">
+                <label
+                  className={`flex gap-(--space-2) items-center w-[240px] px-[14px] py-[10px] bg-bg-surface rounded-[12px] ${
+                    ceiling.error ? "border-3 border-border-strong" : ceiling.changed ? "border-2 border-border-strong" : "border border-border-default"
+                  }`}
+                >
+                  {ceiling.error && <Mark kind="unknown" size={18} />}
+                  <input
+                    className="flex-1 min-w-px bg-transparent type-num text-text-primary"
+                    aria-label="Wallet ceiling, tUSDC a day"
+                    inputMode="decimal"
+                    value={ceiling.value}
+                    aria-invalid={!!ceiling.error}
+                    disabled={!!ceiling.busy}
+                    onChange={(e) => ceiling.set(e.target.value)}
+                  />
+                  <span className="type-label text-text-secondary">tUSDC a day</span>
+                </label>
+                <Button variant="ghost" onClick={ceiling.cancel} disabled={!!ceiling.busy}>
+                  Cancel
+                </Button>
+                <Button onClick={ceiling.save} disabled={!!ceiling.busy || !!ceiling.error || !ceiling.changed}>
+                  {ceiling.busy ?? "Save in wallet"}
+                </Button>
+              </div>
+              {ceiling.error && (
+                <p className="flex gap-[6px] items-center type-caption text-text-primary whitespace-nowrap" role="alert">
+                  <Mark kind="unknown" size={16} />
+                  {ceiling.error}
+                </p>
+              )}
+              <p className="type-label text-text-secondary">Changing the ceiling replaces your spend permission. One wallet confirmation, test gas only. Money does not move.</p>
+            </div>
+          )}
+          {ceiling?.note && (
+            <div className="flex gap-(--space-4) items-center pb-[14px]">
+              <p className="type-body text-text-primary" role="status">
+                {ceiling.note}
+              </p>
+              {ceiling.unsent && (
+                <Button variant="ghost" onClick={ceiling.resend} disabled={!!ceiling.busy}>
+                  Tell Pango again
+                </Button>
+              )}
+            </div>
+          )}
         </section>
       </div>
 

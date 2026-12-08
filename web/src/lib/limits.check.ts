@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { decodeFunctionData, getAddress, type Abi } from "viem";
 import guardJson from "./abi/PangoGuard.json" with { type: "json" };
 import type { Snapshot } from "./chain.ts";
-import { limitCalls } from "./limits.ts";
+import { ceilingValue, limitCalls, plateFor } from "./limits.ts";
 
 const abi = guardJson as unknown as Abi;
 const cfg = { allowed: true, feed: "0x0000000000000000000000000000000000000001", bandBps: 100, staleBandBps: 25, maxStaleness: 93600, hardStaleLimit: 259200, maxShares: 1_550_000_000_000_000_000n, corporateActionWindow: 3600 };
@@ -57,4 +57,14 @@ for (const [l, v, msg] of [
   const r = limitCalls(s, shown, { [l]: v });
   assert.deepEqual([r.calls, r.errors[l]], [[], msg]);
 }
-console.log("limits ok: 7 groups");
+// D39 wallet ceiling input
+assert.deepEqual(ceilingValue("500"), { value: 500_000_000n });
+assert.deepEqual(ceilingValue("12.5"), { value: 12_500_000n });
+assert.deepEqual(ceilingValue("0"), { error: "Must be more than 0." });
+assert.deepEqual(ceilingValue("1.0000001"), { error: "Enter a number." });
+assert.deepEqual(ceilingValue("-5"), { error: "Enter a number." });
+assert.match(ceilingValue("9".repeat(60)).error!, /^Must be \d+\.\d+ or less\.$/);
+// meter plates: 25 each until there would be more than 24, then bigger
+assert.deepEqual([150, 300, 600, 601, 100000].map(plateFor), [25, 25, 25, 50, 5000]);
+assert.ok(Math.ceil(1e40 / plateFor(1e40)) <= 24);
+console.log("limits ok: 7 groups, ceiling, plates");

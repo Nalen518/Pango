@@ -25,6 +25,50 @@ export const permissionFor = (account: Address, token: Address, allowance: bigin
   account, spender: ADDR.guard, token, allowance, period: PERMISSION.period, start: PERMISSION.start, end: PERMISSION.end, salt: saltAt(n), extraData: PERMISSION.extraData,
 });
 
+export const AGENT_API = process.env.NEXT_PUBLIC_AGENT_API_URL ?? "http://127.0.0.1:8000";
+const ceilingKey = (account: Address) => `pango:ceiling:${account.toLowerCase()}`;
+/** After a ceiling change (D39), so this browser finds the new permission even before the agent has stored it. */
+export const rememberCeiling = (account: Address, allowance: bigint) => {
+  try {
+    localStorage.setItem(ceilingKey(account), allowance.toString());
+  } catch {
+    /* no storage (private mode, Node): the agent's copy still finds it */
+  }
+};
+// The agent's answer, kept a minute: readAccount polls every 4 s, and rememberCeiling covers the owner's own change.
+let agentCache: { at: number; account: string; v: bigint[] } | undefined;
+async function agentAllowances(account: Address): Promise<bigint[]> {
+  if (agentCache && agentCache.account === account.toLowerCase() && Date.now() - agentCache.at < 60_000) return agentCache.v;
+  const v: bigint[] = [];
+  try {
+    const res = await fetch(`${AGENT_API}/permissions`, { signal: AbortSignal.timeout(3000) });
+    const { items } = (await res.json()) as { items: { account: string; spender: string; token: string; allowance: string }[] };
+    const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
+    for (const p of items) {
+      if (same(p.account, account) && same(p.spender, ADDR.guard) && same(p.token, ADDR.usdc) && /^\d+$/.test(String(p.allowance))) v.push(BigInt(p.allowance));
+    }
+  } catch {
+    return v; // agent unreachable: not cached, so the next read tries again; the default and the remembered one still count
+  }
+  agentCache = { at: Date.now(), account: account.toLowerCase(), v };
+  return v;
+}
+/** D39: the tUSDC ceiling can be any amount, so look for the default, the one the agent trades with and the last one
+ *  this browser chose. These are only hints: isValid / isRevoked on chain decide which one is live.
+ *  shortcut: another browser with the agent down cannot see a changed ceiling (so Revoke there misses it); read the
+ *  manager's SpendPermissionApproved events if that matters. */
+export async function usdcAllowances(account: Address): Promise<bigint[]> {
+  const out = [ALLOWANCE.usdc];
+  try {
+    const v = localStorage.getItem(ceilingKey(account));
+    if (v && /^\d+$/.test(v)) out.push(BigInt(v));
+  } catch {
+    /* no storage */
+  }
+  out.push(...(await agentAllowances(account)));
+  return [...new Set(out)].filter((x) => x > 0n && x < 2n ** 160n);
+}
+
 const a = (n: string) => ({ name: n, type: "address" }) as const;
 const view = (name: string, inputs: readonly { name: string; type: string }[], outputs: readonly unknown[]) => ({ type: "function", name, stateMutability: "view", inputs, outputs }) as const;
 const u = (name: string, type = "uint256") => ({ name, type }) as const;
@@ -69,10 +113,13 @@ const QUOTE_IN = 100_000_000n; // the pool price is quoted for 100 tUSDC
 
 export async function readAccount(account: Address) {
   const g = (functionName: string, args: unknown[] = [account]) => ({ address: ADDR.guard, abi: guardAbi, functionName, args }) as const;
-  // Every salt slot of every permission: the live one is the first valid slot (see saltAt).
-  const perms = [[ADDR.usdc, ALLOWANCE.usdc] as const, ...STOCKS.map((s) => [s.token, ALLOWANCE.stock] as const)].flatMap(([t, al]) =>
-    Array.from({ length: SALTS }, (_, n) => permissionFor(account, t, al, n)),
+  // Every salt slot of every permission, at every tUSDC allowance we know of: the live one is the first valid slot.
+  const usdcAl = await usdcAllowances(account);
+  const salts = Array.from({ length: SALTS }, (_, n) => n);
+  const groups = [[ADDR.usdc, usdcAl] as const, ...STOCKS.map((s) => [s.token, [ALLOWANCE.stock]] as const)].map(([t, als]) =>
+    als.flatMap((al) => salts.map((n) => permissionFor(account, t, al, n))),
   );
+  const perms = groups.flat();
   const calls = [
     { address: MULTICALL3, abi: blockAbi, functionName: "getBlockNumber", args: [] },
     { address: MULTICALL3, abi: blockAbi, functionName: "getCurrentBlockTimestamp", args: [] },
@@ -130,8 +177,8 @@ export async function readAccount(account: Address) {
       const poolPrice = quoteUI ? (QUOTE_IN * 10n ** 12n * 10n ** 18n) / quoteUI : undefined;
       return { ...s, cfg, weight, target, bounds, shares, uiMultiplier: uiMult, effectiveAt, newUIMultiplier, price, updatedAt: round?.[3], poolPrice };
     }),
-    permissions: [0, 1, 2].map((ti) => {
-      const slots = perms.slice(ti * SALTS, ti * SALTS + SALTS).map((p) => ({ token: p.token, allowance: p.allowance, valid: next<boolean>(), revoked: next<boolean>(), period: next<{ spend: bigint } | undefined>() }));
+    permissions: groups.map((g) => {
+      const slots = g.map((p) => ({ token: p.token, allowance: p.allowance, valid: next<boolean>(), revoked: next<boolean>(), period: next<{ spend: bigint } | undefined>() }));
       // The live slot; with none live, the newest touched slot (so a revoke shows as revoked).
       return slots.find((x) => x.valid) ?? [...slots].reverse().find((x) => x.revoked) ?? slots[0];
     }),

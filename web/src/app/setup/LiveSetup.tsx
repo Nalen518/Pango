@@ -9,7 +9,7 @@ import { fixed } from "@/lib/attempt";
 import { ADDR } from "@/lib/chain";
 import { useSnapshot } from "@/lib/useAccount";
 import { useWallet } from "@/lib/useWallet";
-import { FACTORY, WalletError, approveCalls, asRejected, batchData, createData, permission, permissionSlots, send, setupCalls } from "@/lib/wallet";
+import { FACTORY, WalletError, approveCalls, asRejected, batchData, createData, permissionSlots, send, setupCalls } from "@/lib/wallet";
 import { SetupView } from "./SetupView";
 
 // The live owner flow (F3, D34). The step comes from chain state, never from a wizard, so a wallet that is already
@@ -77,7 +77,7 @@ export function LiveSetup() {
     if (now.some((x) => !x.live.length)) throw new WalletError("failed", "The transaction is confirmed, but Base Sepolia does not show all three caps yet. Wait a few seconds and read the wallet again.");
     for (const x of now) {
       try {
-        await api.permission(permission(mine!, x.token, x.live[0]));
+        await api.permission(x.live[0]);
       } catch (e) {
         // The spender and token are ours, so this refusal can only be about the account: not the demo owner.
         if (e instanceof ApiError && e.message.startsWith("That permission is not for this account")) return setAgent("not-demo");

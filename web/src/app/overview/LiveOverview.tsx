@@ -27,7 +27,7 @@ export function LiveOverview({ confirm, account }: { role?: Role; confirm?: Conf
     try {
       let calls;
       if (kind === "revoke") {
-        calls = revokeCalls(shown!, await permissionSlots(shown!));
+        calls = revokeCalls(await permissionSlots(shown!));
         if (!calls.length) throw new WalletError("failed", "There is nothing to revoke. Pango has no live cap on this wallet.");
       } else calls = pauseCall(kind === "pause");
       await send(w.provider!, w.signer!, shown!, batchData(calls), () => setStep({ kind, busy: "Waiting for Base Sepolia" }));

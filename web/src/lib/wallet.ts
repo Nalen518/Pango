@@ -6,7 +6,7 @@ import {
 } from "viem";
 import { baseSepolia } from "viem/chains";
 import guardJson from "./abi/PangoGuard.json" with { type: "json" };
-import { ADDR, ALLOWANCE, SALTS, STOCKS, client, permissionFor } from "./chain.ts";
+import { ADDR, ALLOWANCE, SALTS, STOCKS, client, permissionFor, usdcAllowances } from "./chain.ts";
 
 export const FACTORY = "0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a" as const;
 const CHAIN_HEX = "0x14a34"; // 84532
@@ -84,20 +84,30 @@ export async function walletStatus(wallet: Address, signer: Address) {
 }
 
 // ---- permissions: re-granting after a revoke uses the next salt, so any browser can find the live one on chain ----
-export const permission = (account: Address, token: Address, n: number) => permissionFor(account, token, token === ADDR.usdc ? ALLOWANCE.usdc : ALLOWANCE.stock, n);
+export const permission = (account: Address, token: Address, n: number, allowance = token === ADDR.usdc ? ALLOWANCE.usdc : ALLOWANCE.stock) =>
+  permissionFor(account, token, allowance, n);
+export type Permission = ReturnType<typeof permission>;
 export const TOKENS = [ADDR.usdc, ...STOCKS.map((s) => s.token)];
-export type Slot = { token: Address; live: number[]; next?: number };
-/** For each token: every live permission (normally one), and the next unused salt. A revoked salt can never be used
- *  again: the manager's approve() then succeeds but changes nothing (simulated on Base Sepolia, Nov 29). */
-export async function permissionSlots(account: Address): Promise<Slot[]> {
-  const all = Array.from({ length: SALTS }, (_, n) => n);
-  const contracts = TOKENS.flatMap((t) =>
-    all.flatMap((n) => (["isValid", "isRevoked"] as const).map((functionName) => ({ address: ADDR.spm, abi: spmAbi, functionName, args: [permission(account, t, n)] }) as const)),
+export type Slot = { token: Address; live: Permission[]; next?: number };
+/** For each token: every live permission (normally one), at any tUSDC allowance we know of (D39), and the next unused
+ *  salt for a new grant at `ceiling` (tUSDC; default 300). A revoked salt can never be used again: the manager's
+ *  approve() then succeeds but changes nothing (simulated on Base Sepolia, Nov 29). */
+export async function permissionSlots(account: Address, ceiling = ALLOWANCE.usdc): Promise<Slot[]> {
+  const known = await usdcAllowances(account);
+  const salts = Array.from({ length: SALTS }, (_, n) => n);
+  const plan = TOKENS.map((token) => {
+    const fresh = token === ADDR.usdc ? ceiling : ALLOWANCE.stock;
+    const als = token === ADDR.usdc ? [...new Set([fresh, ...known])] : [fresh]; // fresh first: its salts are 0..SALTS-1
+    return { token, perms: als.flatMap((al) => salts.map((n) => permission(account, token, n, al))) };
+  });
+  const contracts = plan.flatMap((x) =>
+    x.perms.flatMap((p) => (["isValid", "isRevoked"] as const).map((functionName) => ({ address: ADDR.spm, abi: spmAbi, functionName, args: [p] }) as const)),
   );
   const r = (await client.multicall({ contracts, allowFailure: false, batchSize: 0 })) as boolean[];
-  return TOKENS.map((token, ti) => {
-    const at = (n: number) => ({ valid: r[(ti * SALTS + n) * 2], revoked: r[(ti * SALTS + n) * 2 + 1] });
-    return { token, live: all.filter((n) => at(n).valid), next: all.find((n) => !at(n).valid && !at(n).revoked) };
+  let k = 0;
+  return plan.map(({ token, perms }) => {
+    const at = perms.map((p) => ({ p, valid: r[k++], revoked: r[k++] }));
+    return { token, live: at.filter((x) => x.valid).map((x) => x.p), next: salts.find((n) => !at[n].valid && !at[n].revoked) };
   });
 }
 
@@ -115,7 +125,7 @@ export const setupCalls = (): Call[] => [
   g("setTolerance", [200, 500]),
   g("setTargetsCooldown", [60]),
 ];
-const spm = (functionName: "approve" | "revoke", p: ReturnType<typeof permission>): Call => ({ target: ADDR.spm, value: 0n, data: encodeFunctionData({ abi: spmAbi, functionName, args: [p] }) });
+const spm = (functionName: "approve" | "revoke", p: Permission): Call => ({ target: ADDR.spm, value: 0n, data: encodeFunctionData({ abi: spmAbi, functionName, args: [p] }) });
 /** Only tokens with no live permission: a second live one would double that token's daily ceiling. */
 export const approveCalls = (account: Address, slots: Slot[]) =>
   slots.filter((x) => !x.live.length).map((x) => {
@@ -123,7 +133,16 @@ export const approveCalls = (account: Address, slots: Slot[]) =>
     return spm("approve", permission(account, x.token, x.next));
   });
 /** Every live permission, so nothing is left that Pango could still pull from. */
-export const revokeCalls = (account: Address, slots: Slot[]) => slots.flatMap((x) => x.live.map((n) => spm("revoke", permission(account, x.token, n))));
+export const revokeCalls = (slots: Slot[]) => slots.flatMap((x) => x.live.map((p) => spm("revoke", p)));
+/** D39: a new tUSDC ceiling in one batch. Revoke every live tUSDC permission, then approve one at `allowance` on the
+ *  next salt for that amount. `slots` must come from permissionSlots(account, allowance). Returns the new struct too,
+ *  for POST /permissions once the batch is confirmed. */
+export function ceilingCalls(account: Address, slots: Slot[], allowance: bigint) {
+  const x = slots.find((s) => s.token === ADDR.usdc)!;
+  if (x.next === undefined) throw new WalletError("failed", "This wallet has used every re-grant this app knows.");
+  const fresh = permission(account, ADDR.usdc, x.next, allowance);
+  return { calls: [...x.live.map((p) => spm("revoke", p)), spm("approve", fresh)], fresh };
+}
 export const pauseCall = (paused: boolean) => [g("setPaused", [paused])];
 
 export const batchData = (calls: Call[]) => encodeFunctionData({ abi: walletAbi, functionName: "executeBatch", args: [calls] });

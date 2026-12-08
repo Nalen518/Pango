@@ -1,6 +1,6 @@
 // Live Limits form (owner only) → the guard calls that save it in one executeBatch. Only what changed is sent.
 // No floats: every value is parsed from its decimal text with parseUnits. Per stock fields apply to every stock.
-import { parseUnits } from "viem";
+import { formatUnits, parseUnits } from "viem";
 import type { Snapshot } from "./chain.ts";
 import { guardCall } from "./wallet.ts";
 
@@ -11,6 +11,22 @@ function num(v: string | undefined, dec: number): bigint | undefined {
   const m = /^\d+(?:\.(\d+))?$/.exec(x);
   return m && (m[1]?.length ?? 0) <= dec ? parseUnits(x, dec) : undefined;
 }
+/** D39: the typed wallet ceiling (tUSDC a day) → its 6 decimal amount, or the error to show. Must fit the uint160 allowance. */
+export function ceilingValue(v: string): { value?: bigint; error?: string } {
+  const x = num(v, 6);
+  if (x === undefined) return { error: NUM };
+  if (x === 0n) return { error: "Must be more than 0." }; // the manager reverts ZeroValue
+  const max = 2n ** 160n - 1n;
+  return x > max ? { error: `Must be ${formatUnits(max, 6)} or less.` } : { value: x };
+}
+
+/** Plate size: 25 tUSDC, stepping up to 50, 100, 250, 500, 1000… so a meter never draws more than 24 plates (Dec 8). */
+export const plateFor = (limit: number) => {
+  let p = 25;
+  for (let k = 0; Math.ceil(limit / p) > 24; k++) p *= k % 3 === 2 ? 2.5 : 2;
+  return p;
+};
+
 // label → [decimals typed, multiplier to the guard's unit, most allowed as typed]. Hours are typed to 0.01 h, so ×36
 // gives whole seconds. The caps keep each value inside its uint16 / uint32 (percent and points at most 100).
 const spec: Record<string, [number, bigint, string?]> = {

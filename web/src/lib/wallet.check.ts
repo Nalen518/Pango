@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isAddress } from "viem";
-import { ADDR, client } from "./chain.ts";
-import { FACTORY, approveCalls, batchData, createData, pauseCall, permissionSlots, revokeCalls, send, setupCalls, WalletError, walletAddress, walletStatus } from "./wallet.ts";
+import { ADDR, ALLOWANCE, client, saltAt } from "./chain.ts";
+import { FACTORY, approveCalls, batchData, ceilingCalls, createData, pauseCall, permission, permissionSlots, revokeCalls, send, setupCalls, WalletError, walletAddress, walletStatus } from "./wallet.ts";
 
 const ok = async (label: string, f: () => Promise<unknown> | unknown) => {
   try {
@@ -36,16 +36,29 @@ const signer = `0x${(await client.readContract({ address: account, abi: ownerAt,
 await ok("factory address(MetaMask, manager; nonce 0) is the demo account", async () => assert.equal((await walletAddress(signer)).toLowerCase(), account.toLowerCase()));
 await ok("deployed and owned by the signer", async () => assert.deepEqual(await walletStatus(account, signer), { deployed: true, owner: true }));
 const slots = await permissionSlots(account);
-await ok("live permission at salt 0 for all three tokens, next free is 1", () => assert.deepEqual(slots.map((s) => [s.live, s.next]), [[[0], 1], [[0], 1], [[0], 1]]));
+await ok("live permission at salt 0 for all three tokens, next free is 1", () => assert.deepEqual(slots.map((s) => [s.live.map((p) => p.salt === saltAt(0)), s.next]), [[[true], 1], [[true], 1], [[true], 1]]));
 const sim = (data: `0x${string}`, to: `0x${string}` = account) => client.call({ account: signer, to, data });
 await ok("simulate setup batch (setAgent ... setTargetsCooldown)", () => sim(batchData(setupCalls())));
 await ok("a live cap is never approved twice", () => assert.equal(approveCalls(account, slots).length, 0));
 const none = slots.map((s) => ({ ...s, live: [] }));
 await ok("simulate approve batch at the next salts", () => sim(batchData(approveCalls(account, none))));
-await ok("revoke covers every live cap, not just the first", () => assert.equal(revokeCalls(account, slots.map((s) => ({ ...s, live: [0, 1] }))).length, 6));
+await ok("revoke covers every live cap, not just the first", () => assert.equal(revokeCalls(slots.map((s) => ({ ...s, live: [s.live[0], permission(account, s.token, 1)] }))).length, 6));
 await ok("no salt left is an error, not a silent re-approve", () => assert.throws(() => approveCalls(account, none.map((s) => ({ ...s, next: undefined })))));
 await ok("simulate pause", () => sim(batchData(pauseCall(true))));
-await ok("simulate revoke batch of the live permissions", () => sim(batchData(revokeCalls(account, slots))));
+await ok("simulate revoke batch of the live permissions", () => sim(batchData(revokeCalls(slots))));
+// D39: a new tUSDC ceiling, revoke the live one and approve 500 tUSDC on the next free salt for that amount.
+const five = 500_000_000n;
+const at500 = await permissionSlots(account, five);
+await ok("ceiling change: a free salt is found for 500", () => assert.notEqual(at500[0].next, undefined));
+const change = ceilingCalls(account, at500, five);
+await ok("ceiling change: revokes the live tUSDC permission and approves one at 500", () => {
+  assert.equal(change.calls.length, at500[0].live.length + 1);
+  assert.equal(change.fresh.allowance, five);
+});
+await ok("simulate the ceiling change batch", () => sim(batchData(change.calls)));
+await ok("revoke covers a live permission at a non default allowance", () =>
+  assert.equal(revokeCalls([{ token: ADDR.usdc, live: [permission(account, ADDR.usdc, 0, five)] }]).length, 1));
+await ok("default ceiling still 300 tUSDC", () => assert.equal(ALLOWANCE.usdc, 300_000_000n));
 await ok("simulate creating a throwaway wallet (nonce 1)", () => sim(createData(signer, 1n), FACTORY));
 await ok("a stranger cannot run the wallet's batch", async () => {
   await assert.rejects(() => client.call({ account: "0x000000000000000000000000000000000000dEaD", to: account, data: batchData(pauseCall(true)) }));
