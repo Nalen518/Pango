@@ -130,13 +130,7 @@ export default function IntegratePage() {
         <ul className="flex flex-col">
           {addresses.map(([name, a]) => (
             <li key={a} className="flex gap-(--space-6) items-center py-[14px] border-b border-border-default">
-              {a === ADDR.guard ? (
-                <Link href="/guard" className="flex-1 type-body-strong text-proof-link underline">
-                  {name}
-                </Link>
-              ) : (
-                <span className="flex-1 type-body-strong text-text-primary">{name}</span>
-              )}
+              <span className="flex-1 type-body-strong text-text-primary">{name}</span>
               <a href={scan(a)} className="type-num-sm text-proof-link underline">
                 {a}
               </a>
@@ -144,9 +138,9 @@ export default function IntegratePage() {
           ))}
         </ul>
         <p className="flex gap-(--space-3) items-center pt-(--space-6)">
-          <Link href="/guard" className={buttonLook()}>
-            Read the guard code
-          </Link>
+          <a href={scan(ADDR.guard)} className={buttonLook()}>
+            See the guard on Basescan
+          </a>
           <Link href="/console" className={buttonLook("secondary")}>
             Watch the guard refuse a trick
           </Link>

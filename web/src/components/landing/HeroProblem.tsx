@@ -5,6 +5,7 @@ import { Chip } from "@/components/Chip";
 import { Mark, type MarkKind } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
 import { Words } from "@/components/motion/Words";
+import { ADDR } from "@/lib/chain";
 import { m } from "@/lib/motion";
 
 // Landing hero (Figma 31:22) and the problem band (32:117). Hero motion: Figma 103:318, plays once on load.
@@ -81,9 +82,9 @@ export function LandingHero() {
               <Mark kind="checked" size={16} />
               No wallet needed to try it.
             </p>
-            <a href="#" className="flex gap-(--space-2) items-center type-label text-proof-link underline">
+            <a href={`https://sepolia.basescan.org/address/${ADDR.guard}`} className="flex gap-(--space-2) items-center type-label text-proof-link underline">
               <Mark kind="proof" size={16} />
-              The guard code is public and verified.
+              Every refusal is a real transaction on Base Sepolia.
             </a>
           </div>
         </div>

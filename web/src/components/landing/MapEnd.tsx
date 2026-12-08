@@ -167,9 +167,9 @@ export function LandingClosing() {
         <Link href="/console" className={buttonLook()}>
           Try to trick Pango
         </Link>
-        <Link href="/guard" className={buttonLook("secondary")}>
-          Read the guard code
-        </Link>
+        <a href={`https://sepolia.basescan.org/address/${ADDR.guard}`} className={buttonLook("secondary")}>
+          See the guard on Basescan
+        </a>
       </p>
     </section>
   );
