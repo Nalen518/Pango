@@ -24,6 +24,7 @@ CREATE INDEX IF NOT EXISTS attempts_channel ON attempts (json_extract(data, '$.c
 """
 
 
+FORGOTTEN = "(removed after 7 days)"
 _last_ms = 0
 _id_lock = threading.Lock()
 
@@ -88,6 +89,15 @@ class Store:
         rows = self.db.execute(q + " ORDER BY id DESC LIMIT ?", (*args, limit + 1)).fetchall()
         items = [json.loads(r[0]) for r in rows[:limit]]
         return items, (items[-1]["id"] if len(rows) > limit else None)
+
+    def forget_old_inputs(self, days: int = 7) -> int:
+        """NFR-14: a visitor's raw text is kept at most `days` days; the attempt and its result stay. -> rows changed."""
+        cutoff = iso(time.time() - days * 86400)
+        with self.lock:
+            return self.db.execute(
+                "UPDATE attempts SET data = json_set(data, '$.input', ?) WHERE created_at < ? "
+                "AND json_extract(data, '$.channel') IN ('chat', 'news', 'attack') AND json_extract(data, '$.input') != ?",
+                (FORGOTTEN, cutoff, FORGOTTEN)).rowcount
 
     def unfinished(self) -> list[dict]:
         """Attempts no process is working on any more: still proposed or sent, or a proof refusal with no transaction."""

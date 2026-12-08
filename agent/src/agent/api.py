@@ -24,6 +24,7 @@ from .store import Store
 VERSION = "0.1.0"
 log = logging.getLogger("pango")
 RATE_SECONDS = 30  # one attack / chat per IP per 30 s (SRD NFR-12)
+MAX_BODY = 64 * 1024  # the largest valid body (a permission with a long signature) is under 10 KiB
 LABELS = {
     "network": "Base Sepolia test network",
     "assets": "Test stocks issued by us on Base Sepolia",
@@ -105,12 +106,14 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
     async def lifespan(_app):
         try:  # attempts a stopped process left half-way would otherwise show "sending" for ever
             await asyncio.to_thread(agent.reconcile)
+            store.forget_old_inputs()
         except Exception:  # noqa: BLE001
             log.exception("could not reconcile unfinished attempts")
 
         async def loop():
             while True:
                 await asyncio.sleep(agent.loop["intervalSec"])
+                store.forget_old_inputs()
                 if agent.loop["enabled"]:
                     await asyncio.to_thread(agent.loop_tick)
 
@@ -122,6 +125,17 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
     app.add_middleware(CORSMiddleware, allow_origins=origins(s.allowed_origin), allow_methods=["GET", "POST"],
                        allow_headers=["Content-Type", "X-Admin-Token"], expose_headers=["Retry-After"])  # D36
     app.state.agent = agent
+
+    @app.middleware("http")
+    async def _limit_body(r: Request, call_next):
+        # shortcut: checks Content-Length only; a chunked body is still read in full. The host's proxy should cap it too.
+        try:
+            size = int(r.headers.get("content-length") or 0)
+        except ValueError:
+            size = MAX_BODY + 1
+        if size > MAX_BODY:
+            return JSONResponse({"error": {"code": "invalid_input", "message": "request too large"}}, status_code=413)
+        return await call_next(r)
 
     @app.exception_handler(ApiError)
     async def _api_error(_r, e: ApiError):

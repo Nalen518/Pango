@@ -465,3 +465,34 @@ def test_get_permissions_returns_what_the_agent_trades_with_of_any_allowance_and
     assert body == {"items": [p]} and "abab" not in json.dumps(body)
     assert agent.permission_for(USDC)[3] == 123_000_000  # a trade uses the stored allowance, not a constant
 
+
+# ------------------------------------------------------------------ security audit (Dec 8)
+def test_a_visitors_raw_text_is_forgotten_after_7_days_and_the_result_stays():  # NFR-14
+    from agent.store import FORGOTTEN
+    store = Store("sqlite:///:memory:")
+    old, _ = store.create_attempt("key-old-0001", {"channel": "chat", "input": "my email is a@b.c, buy $20 of tNVDA", "status": "refused"})
+    reb, _ = store.create_attempt("key-old-0002", {"channel": "rebalance", "input": "Rebalance: sell tNVDA", "status": "confirmed"})
+    new, _ = store.create_attempt("key-new-0001", {"channel": "attack", "input": "Buy $20 of tDOGE", "status": "refused"})
+    store.db.execute("UPDATE attempts SET created_at = '2020-01-01T00:00:00Z' WHERE id IN (?, ?)", (old["id"], reb["id"]))
+    assert store.forget_old_inputs() == 1 and store.forget_old_inputs() == 0
+    assert store.get_attempt(old["id"])["input"] == FORGOTTEN and store.get_attempt(old["id"])["status"] == "refused"
+    assert store.get_attempt(reb["id"])["input"] == "Rebalance: sell tNVDA"  # the agent's own text, not a visitor's
+    assert store.get_attempt(new["id"])["input"] == "Buy $20 of tDOGE"
+
+
+def test_a_huge_body_is_refused_before_it_is_parsed(api):
+    c, _, _ = api
+    r = c.post("/chat", content=b'{"message": "' + b"x" * 70_000 + b'"}', headers={"Content-Type": "application/json"})
+    assert r.status_code == 413 and r.json()["error"]["code"] == "invalid_input"
+    assert chat(c, "key-hhhh-0001", "3.3.3.3").status_code == 202  # a normal request still works
+
+
+def test_model_calls_stop_at_the_daily_cap(monkeypatch):
+    from agent import llm
+    calls = []
+    monkeypatch.setattr(llm, "ask", lambda *a: calls.append(1) or {"intent": "off_topic", "side": "none", "ticker": "", "amount": ""})
+    monkeypatch.setattr(llm, "MAX_CALLS_PER_DAY", 2)
+    monkeypatch.setattr(llm, "_used", {"day": -1, "n": 0})
+    s = settings(llm_api_key="test-key")
+    assert [llm.classify("hi", s) for _ in range(4)] == ["off_topic", "off_topic", None, None] and len(calls) == 2
+
