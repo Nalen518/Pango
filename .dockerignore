@@ -1,0 +1,15 @@
+# Only what the Dockerfile copies is needed; above all, no secrets or local databases in the build context.
+**/.env
+**/.env.*
+**/*.db
+**/.venv
+**/__pycache__
+**/node_modules
+.git
+web
+docs
+spikes
+contracts/lib
+contracts/out
+contracts/cache
+contracts/broadcast

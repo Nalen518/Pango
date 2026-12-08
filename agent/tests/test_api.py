@@ -496,3 +496,23 @@ def test_model_calls_stop_at_the_daily_cap(monkeypatch):
     s = settings(llm_api_key="test-key")
     assert [llm.classify("hi", s) for _ in range(4)] == ["off_topic", "off_topic", None, None] and len(calls) == 2
 
+
+# ------------------------------------------------------------------ deploy readiness (Dec 8)
+def test_keepalive_restamps_only_prices_older_than_the_limit_and_only_with_the_operator_key():
+    from agent.service import Agent
+    now = 1_000_000
+    updated = {"0x" + "33" * 20: now - 50 * 3600, "0x" + "44" * 20: now - 10 * 3600}  # NVDA 50 h old, AAPL 10 h
+
+    class FeedChain(LeverChain):
+        def now(self): return now
+
+        def feed(self, address):
+            return SimpleNamespace(functions=SimpleNamespace(latestRoundData=lambda: SimpleNamespace(call=lambda: (1, 182_40000000, 0, updated[address], 1))))
+    ch = FeedChain()
+    assert Agent(settings(), ch, Store("sqlite:///:memory:")).keep_feeds_fresh() == ["NVDA"] and ch.refreshed == ["NVDA"]
+    ch.refreshed.clear()
+    assert Agent(settings(feed_keepalive_hours=0), ch, Store("sqlite:///:memory:")).keep_feeds_fresh() == [] and ch.refreshed == []
+    off = FeedChain()
+    off.levers_available = False
+    assert Agent(settings(), off, Store("sqlite:///:memory:")).keep_feeds_fresh() == []
+

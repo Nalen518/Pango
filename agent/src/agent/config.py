@@ -34,6 +34,7 @@ class Settings:
     llm_api_key: str | None = None  # OpenRouter; without it only the rule-based proposer runs (D28)
     llm_model: str = "openai/gpt-5.6-luna"
     llm_base_url: str = "https://openrouter.ai/api/v1"
+    feed_keepalive_hours: int = 48  # re-stamp a test price older than this (the guard stops at 72 h); 0 = off
 
 
 def load() -> Settings:
@@ -57,6 +58,7 @@ def load() -> Settings:
         llm_api_key=env("LLM_API_KEY") or None,
         llm_model=env("LLM_MODEL") or "openai/gpt-5.6-luna",
         llm_base_url=env("LLM_BASE_URL") or "https://openrouter.ai/api/v1",
+        feed_keepalive_hours=int(env("FEED_KEEPALIVE_HOURS", "48")),
     )
 
 

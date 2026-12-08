@@ -102,6 +102,20 @@ class Agent:
             for stock in self.chain.stocks.values():
                 self.chain.set_feed(stock)
 
+    def keep_feeds_fresh(self) -> list[str]:
+        """A hosted demo outlives the test prices: re-stamp any older than FEED_KEEPALIVE_HOURS before the guard's 72 h
+        stop turns every trade into StaleOracle. -> the tickers re-stamped."""
+        hours = self.s.feed_keepalive_hours
+        if not hours or not self.chain.levers_available:
+            return []
+        with self.exec.lock:  # never in the middle of a preset that ages a feed on purpose
+            now = self.chain.now()
+            old = [st for st in self.chain.stocks.values()
+                   if now - self.chain.feed(st.feed).functions.latestRoundData().call()[3] > hours * 3600]
+            for st in old:
+                self.chain.set_feed(st)
+        return [st.ticker for st in old]
+
     def reconcile(self) -> int:
         """Run once at start-up. One process owns the chain, so an attempt still 'proposed' or 'sent' belongs to a
         process that stopped. Settle it from its receipt; with none, say so instead of leaving the page polling."""
