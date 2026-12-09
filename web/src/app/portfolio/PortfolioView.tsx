@@ -5,6 +5,7 @@ import { Chip } from "@/components/Chip";
 import { Mark, type MarkKind } from "@/components/Mark";
 import { Mascot, type MascotPose } from "@/components/Mascot";
 import { PangoCapsule } from "@/components/PangoCapsule";
+import { TokenMark } from "@/components/TokenMark";
 
 // Portfolio (Figma 71:3 Drifted, 74:315 Waiting for split, 74:877 Owner). Sample: AT-15 drift, A5.
 export type PortfolioState = "drifted" | "waiting";
@@ -100,7 +101,10 @@ function WeightRail({ r }: { r: Rail }) {
   return (
     <div className="flex flex-col gap-[6px]">
       <p className="flex gap-(--space-3) items-end whitespace-nowrap">
-        <span className="type-body-strong text-text-primary">{r.sym}</span>
+        <span className="flex gap-(--space-2) items-center self-center type-body-strong text-text-primary">
+          <TokenMark symbol={r.sym} />
+          {r.sym}
+        </span>
         <span className="type-label text-text-secondary">{r.name}</span>
       </p>
       <div className="relative h-[64px] w-[880px]">

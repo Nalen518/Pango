@@ -7,6 +7,7 @@ import { Mark } from "@/components/Mark";
 import { Mascot } from "@/components/Mascot";
 import { Notice } from "@/components/Notice";
 import { PangoCapsule } from "@/components/PangoCapsule";
+import { TokenMark } from "@/components/TokenMark";
 
 // Research (Figma 73:3 Visitor, 93:216 Hash does not match). Explainable targets with sources, never a way to make money.
 const H = "/hero/research";
@@ -53,7 +54,10 @@ function Hero({ d, verified }: { d: ResearchData; verified: boolean }) {
       {d.targets.map(([sym, pct], i) => (
         <div key={sym}>
           <div className="absolute left-[700px] flex flex-col gap-[2px] px-[22px] pt-[22px] pb-(--space-4) bg-bg-surface border-2 border-border-strong rounded-sm shadow-card-raised" style={{ top: i ? 220 : 60 }}>
-            <p className="type-label-mono text-text-secondary whitespace-nowrap">{sym} target</p>
+            <p className="flex gap-(--space-2) items-center type-label-mono text-text-secondary whitespace-nowrap">
+              <TokenMark symbol={sym} size={16} />
+              {sym} target
+            </p>
             <p className="type-num-display text-text-primary">{pct}%</p>
           </div>
           <Image src={`${H}/pin-target.svg`} width={16} height={16} alt="" className="absolute left-[768.5px]" style={{ top: (i ? 220 : 60) - 6 }} />
@@ -117,7 +121,10 @@ function WeightBlock({ w }: { w: Weight }) {
   return (
     <div className="flex flex-col gap-(--space-4) pt-[20px] border-t border-border-default">
       <p className="flex gap-(--space-3) items-end whitespace-nowrap">
-        <span className="type-body-strong text-text-primary">{w.sym}</span>
+        <span className="flex gap-(--space-2) items-center self-center type-body-strong text-text-primary">
+          <TokenMark symbol={w.sym} />
+          {w.sym}
+        </span>
         <span className="type-label text-text-secondary">{w.name}</span>
       </p>
       <div className="flex gap-(--space-8) items-center">

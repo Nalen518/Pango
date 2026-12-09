@@ -4,6 +4,7 @@ import { Mark, type MarkKind } from "@/components/Mark";
 import { TestnetBanner } from "@/components/TestnetBanner";
 import { LandingFooter } from "@/components/landing/MapEnd";
 import { ADDR, STOCKS } from "@/lib/chain";
+import { TokenMark } from "@/components/TokenMark";
 
 // For agent builders (Dec 5): how another agent plugs into PangoGuard. Facts from API-CONTRACT §2 and §6.5.
 // Landing look, no app shell. Code blocks follow LandingBuilders; on-screen copy has no dashes or semicolons.
@@ -130,7 +131,10 @@ export default function IntegratePage() {
         <ul className="flex flex-col">
           {addresses.map(([name, a]) => (
             <li key={a} className="flex gap-(--space-6) items-center py-[14px] border-b border-border-default">
-              <span className="flex-1 type-body-strong text-text-primary">{name}</span>
+              <span className="flex-1 flex gap-(--space-2) items-center type-body-strong text-text-primary">
+                <TokenMark symbol={name.split(",")[0]} />
+                {name}
+              </span>
               <a href={scan(a)} className="type-num-sm text-proof-link underline">
                 {a}
               </a>
