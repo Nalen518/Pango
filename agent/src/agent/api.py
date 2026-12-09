@@ -116,7 +116,7 @@ def create_app(s: config.Settings | None = None, chain: Chain | None = None, sto
                 try:  # one failed chore must not end the loop for good
                     store.forget_old_inputs()
                     if fresh := await asyncio.to_thread(agent.keep_feeds_fresh):
-                        log.info("re-stamped test prices: %s", fresh)
+                        log.info("test prices moved or re-stamped: %s", fresh)
                 except Exception:  # noqa: BLE001
                     log.exception("loop chores failed")
                 if agent.loop["enabled"]:

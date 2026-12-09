@@ -22,7 +22,8 @@ log = logging.getLogger("pango")
 
 USDC_ALLOWANCE = 300_000_000  # what OwnerSetup / the demo owner grants (SAMPLE-DATA)
 STOCK_ALLOWANCE = 5 * 10**17
-DAY2_NVDA, DAY2_AAPL = 959_400_000_000_000_000, 757_200_000_000_000_000  # SAMPLE-DATA day-2 holdings
+FOLLOW_MIN_AGE, FOLLOW_MOVE_BPS = 30 * 60, 50  # follow the real price (D44): at most every 30 min, moves of 0.5% or more
+DAY2_NVDA, DAY2_AAPL =959_400_000_000_000_000, 757_200_000_000_000_000  # SAMPLE-DATA day-2 holdings
 
 
 class NoPermission(RuntimeError):
@@ -103,18 +104,33 @@ class Agent:
                 self.chain.set_feed(stock)
 
     def keep_feeds_fresh(self) -> list[str]:
-        """A hosted demo outlives the test prices: re-stamp any older than FEED_KEEPALIVE_HOURS before the guard's 72 h
-        stop turns every trade into StaleOracle. -> the tickers re-stamped."""
-        hours = self.s.feed_keepalive_hours
-        if not hours or not self.chain.levers_available:
+        """Each loop interval, per test stock (D44):
+        1. On Base Sepolia, follow the real price: when the real mainnet price is 0.5% or more away and the test price
+           was not set in the last 30 min, move the test feed and the router to it (a staged drift or split keeps its
+           price that long). base-anvil keeps the seed prices, so the local checks stay exact.
+        2. Otherwise re-stamp a test price older than FEED_KEEPALIVE_HOURS before the guard's 72 h stop.
+        -> the tickers changed."""
+        hours, c = self.s.feed_keepalive_hours, self.chain
+        if not c.levers_available:
             return []
-        with self.exec.lock:  # never in the middle of a preset that ages a feed on purpose
-            now = self.chain.now()
-            old = [st for st in self.chain.stocks.values()
-                   if now - self.chain.feed(st.feed).functions.latestRoundData().call()[3] > hours * 3600]
-            for st in old:
-                self.chain.set_feed(st)
-        return [st.ticker for st in old]
+        real = research.real_prices(os.environ.get("BASE_MAINNET_RPC_URL", "https://mainnet.base.org")) \
+            if c.chain_id == 84532 else {}
+        done = []
+        with self.exec.lock:  # never in the middle of a preset that moves a price on purpose
+            now = c.now()
+            for st in c.stocks.values():
+                _, ans, _, at, _ = c.feed(st.feed).functions.latestRoundData().call()
+                want = real.get(st.ticker)
+                if want:  # a split token trades per new share: the real price divided by its multiplier
+                    want = want * 10**18 // c.b20(st.token).functions.uiMultiplier().call()
+                if want and now - at >= FOLLOW_MIN_AGE and abs(want - ans) * 10_000 >= FOLLOW_MOVE_BPS * ans:
+                    c.set_price(st, want)
+                elif hours and now - at > hours * 3600:
+                    c.set_feed(st)
+                else:
+                    continue
+                done.append(st.ticker)
+        return done
 
     def reconcile(self) -> int:
         """Run once at start-up. One process owns the chain, so an attempt still 'proposed' or 'sent' belongs to a

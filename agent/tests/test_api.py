@@ -516,3 +516,36 @@ def test_keepalive_restamps_only_prices_older_than_the_limit_and_only_with_the_o
     off.levers_available = False
     assert Agent(settings(), off, Store("sqlite:///:memory:")).keep_feeds_fresh() == []
 
+
+def test_sepolia_test_prices_follow_the_real_price_but_leave_a_fresh_scenario_alone(monkeypatch):
+    from agent import research
+    from agent.service import Agent
+    now, nvda_feed, aapl_feed = 1_000_000, "0x" + "33" * 20, "0x" + "44" * 20
+    feeds = {nvda_feed: (182_40000000, now - 3600), aapl_feed: (231_10000000, now - 600)}  # AAPL set 10 min ago (a drift)
+
+    class SepoliaChain(LeverChain):
+        chain_id = 84532
+
+        def __init__(self): super().__init__(); self.moved = {}
+
+        def now(self): return now
+
+        def feed(self, address):
+            ans, at = feeds[address]
+            return SimpleNamespace(functions=SimpleNamespace(latestRoundData=lambda: SimpleNamespace(call=lambda: (1, ans, 0, at, 1))))
+
+        def b20(self, _token):  # tNVDA already split 10 for 1: it trades at a tenth of the real price
+            return SimpleNamespace(functions=SimpleNamespace(uiMultiplier=lambda: SimpleNamespace(call=lambda: 10 * 10**18)))
+
+        def set_price(self, stock, answer8): self.moved[stock.ticker] = answer8
+    monkeypatch.setattr(research, "real_prices", lambda _rpc: {"NVDA": 130_09000000, "AAPL": 352_89000000})
+    ch = SepoliaChain()
+    assert Agent(settings(), ch, Store("sqlite:///:memory:")).keep_feeds_fresh() == ["NVDA"]
+    assert ch.moved == {"NVDA": 13_00900000} and ch.refreshed == []  # AAPL kept its scenario price
+    feeds[nvda_feed] = (13_01000000, now - 3600)  # under 0.5% away: nothing to send
+    assert Agent(settings(), SepoliaChain(), Store("sqlite:///:memory:")).keep_feeds_fresh() == []
+    monkeypatch.setattr(research, "real_prices", lambda _rpc: {})  # mainnet unreachable: the 48 h re-stamp still works
+    feeds[nvda_feed] = (13_01000000, now - 50 * 3600)
+    ch = SepoliaChain()
+    assert Agent(settings(), ch, Store("sqlite:///:memory:")).keep_feeds_fresh() == ["NVDA"] and ch.refreshed == ["NVDA"]
+

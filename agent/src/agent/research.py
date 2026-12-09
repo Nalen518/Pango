@@ -26,6 +26,7 @@ MAINNET_FEEDS = {  # read-only mainnet reference feeds (API-CONTRACT 6.2)
     "AAPL": "0x787f13dEa48Db0897CbCDD985de77809D837F988",
 }
 _FEED_ABI = [
+    {"type": "function", "name": "decimals", "stateMutability": "view", "inputs": [], "outputs": [{"type": "uint8"}]},
     {"type": "function", "name": "latestRoundData", "stateMutability": "view", "inputs": [],
      "outputs": [{"type": t} for t in ("uint80", "int256", "uint256", "uint256", "uint80")]},
     {"type": "function", "name": "getRoundData", "stateMutability": "view", "inputs": [{"type": "uint80"}],
@@ -137,6 +138,20 @@ def feed_momentum(rpc_url: str, ticker: str, window_secs: int = 7 * 86400) -> di
         return {"status": "ok", "window": "7d", "changeBps": trunc_div((now_ans - old) * 10_000, old), "source": src}
     except Exception as e:  # noqa: BLE001 - a missing signal is recorded, never a failed run
         return {"status": "unavailable", "window": "7d", "changeBps": None, "source": src, "reason": type(e).__name__}
+
+
+def real_prices(rpc_url: str) -> dict[str, int]:
+    """The latest real mainnet price per stock, 8 decimals, read only. A failed read leaves the stock out."""
+    w3, out = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 10})), {}
+    for t, a in MAINNET_FEEDS.items():
+        try:
+            f = w3.eth.contract(address=Web3.to_checksum_address(a), abi=_FEED_ABI).functions
+            ans = f.latestRoundData().call()[1] * 10**8 // 10 ** f.decimals().call()
+            if ans > 0:
+                out[t] = ans
+        except Exception as e:  # noqa: BLE001 - the test price just stays where it is
+            log.warning("real price unavailable for %s: %s", t, type(e).__name__)
+    return out
 
 
 def nav_premium(symbol: str) -> dict:

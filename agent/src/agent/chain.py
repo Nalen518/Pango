@@ -175,3 +175,8 @@ class Chain:
         if answer8 is None:
             answer8 = feed.functions.latestRoundData().call()[1]
         self.lever(feed.functions.setAnswerAt(answer8, self.now() - age_secs))
+
+    def set_price(self, stock: Stock, answer8: int) -> None:
+        """Feed and router to one price, stamped now, so the guard's fair value and the market agree."""
+        self.set_feed(stock, answer8)
+        self.lever(self.swap.functions.setPrice(stock.token, answer8))
