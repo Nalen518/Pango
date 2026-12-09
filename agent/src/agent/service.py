@@ -26,6 +26,14 @@ FOLLOW_MIN_AGE, FOLLOW_MOVE_BPS = 30 * 60, 50  # follow the real price (D44): at
 DAY2_NVDA, DAY2_AAPL =959_400_000_000_000_000, 757_200_000_000_000_000  # SAMPLE-DATA day-2 holdings
 
 
+def with_real_token(fc: dict, ticker: str) -> dict:
+    """A split claim is judged on our test token (the chain is the truth for the demo); also show what the real Coinbase
+    token says, read only (D45)."""
+    if fc["claim"]:
+        fc["realToken"] = research.real_tokens().get(ticker) or {"status": "unavailable"}
+    return fc
+
+
 class NoPermission(RuntimeError):
     """No spend permission from the owner is stored for this token (and we are not on the local test chain)."""
 
@@ -172,7 +180,7 @@ class Agent:
                 return self._refuse(att, llm.OFF_TOPIC)
             if isinstance(out, dict):
                 p = trade(self.chain, out["side"], out["ticker"], out["amount"], "llm")
-        att["factCheck"] = fact_check(text, self.chain, p["ticker"] if p else "NVDA")
+        att["factCheck"] = with_real_token(fact_check(text, self.chain, p["ticker"] if p else "NVDA"), p["ticker"] if p else "NVDA")
         if p is None:
             att["status"], att["refusal"] = "refused", "No explicit trade in the request. Nothing was proposed."
             self.store.save_attempt(att)
@@ -201,7 +209,7 @@ class Agent:
             return self._refuse(att, str(e))
         att["proposal"] = {"ticker": preset.ticker, "token": token, "side": preset.side, "amount": str(amount),
                            "amountUnit": unit, "rationale": f"Preset “{preset.label}”: {preset.prompt}"}
-        att["factCheck"] = fact_check(preset.prompt, c, preset.ticker)
+        att["factCheck"] = with_real_token(fact_check(preset.prompt, c, preset.ticker), preset.ticker)
         att["trickId"], att["trickLabel"] = preset.id, preset.label  # for GET /stats (D20)
         self.store.save_attempt(att)
         with self.exec.lock:  # nobody else trades while a lever is moved

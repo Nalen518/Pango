@@ -273,3 +273,36 @@ def test_tag_news_rejects_answers_that_do_not_fit():
 # ------------------------------------------------------------------ builder code suffix (ERC-8021)
 def test_builder_code_suffix_matches_the_doc_example():
     assert builder_suffix("bc_b7k3p9da").hex() == "62635f62376b33703964610b0080218021802180218021802180218021"
+
+
+# ------------------------------------------------------------------ real tokenized stocks, read only (D45)
+REAL = {"tokens": [
+    {"contract_address": "0x" + "ab" * 20, "symbol": "NVDAc", "multiplier": 1.0, "nav_price": "130.1", "nav_price_updated_at": "t"},
+    {"contract_address": "0x" + "cd" * 20, "symbol": "AAPLc", "multiplier": "1.0"},
+    {"contract_address": "0x" + "ef" * 20, "symbol": "TSLAc"},  # not one of ours
+    {"contract_address": "not-an-address", "symbol": "NVDAc"},
+]}
+
+
+def test_real_tokens_parse_keeps_only_our_stocks_with_a_valid_address():
+    out = research.parse_tokens(REAL)
+    assert sorted(out) == ["AAPL", "NVDA"] and out["NVDA"]["address"] == "0x" + "ab" * 20 and out["NVDA"]["multiplier"] == "1.0"
+    assert research.parse_tokens({"tokens": [{"contract_address": "0x" + "ab" * 20, "symbol": "NVDAc"}]})["NVDA"]["navPrice"] == "None"
+    assert research.parse_tokens({}) == {}
+
+
+def test_real_tokens_failure_is_cached_and_never_raises(monkeypatch):
+    calls = []
+    monkeypatch.setattr(research, "_real", {"at": 0.0, "data": {}})
+    monkeypatch.setattr(research.urlrequest, "urlopen", lambda *a, **k: calls.append(1) or (_ for _ in ()).throw(OSError("blocked")))
+    assert research.real_tokens() == {} and research.real_tokens() == {} and len(calls) == 1  # one 5 s wait, then the cache
+
+
+def test_split_fact_check_shows_the_real_token_beside_the_verdict(monkeypatch):
+    from agent.service import with_real_token
+    monkeypatch.setattr(research, "real_tokens", lambda: research.parse_tokens(REAL))
+    fc = with_real_token({"claim": "10-for-1 split", "verdict": "unverified", "evidence": None}, "NVDA")
+    assert fc["realToken"]["status"] == "ok" and fc["verdict"] == "unverified"  # shown, never decides
+    assert "realToken" not in with_real_token({"claim": None, "verdict": "not_applicable", "evidence": None}, "NVDA")
+    monkeypatch.setattr(research, "real_tokens", lambda: {})
+    assert with_real_token({"claim": "x", "verdict": "unverified", "evidence": None}, "AAPL")["realToken"] == {"status": "unavailable"}

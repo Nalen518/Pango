@@ -7,6 +7,7 @@ the owner's bounds; with no model the proposal is the baseline.
 
 import json
 import logging
+import re
 import time
 import xml.etree.ElementTree as ET  # expat in Python 3.11 refuses entity-expansion bombs
 from urllib import request as urlrequest
@@ -155,9 +156,44 @@ def real_prices(rpc_url: str) -> dict[str, int]:
 
 
 def nav_premium(symbol: str) -> dict:
-    """shortcut: the Coinbase Tokenized Stocks API is not read. Our tokens are test tokens, so a premium over the real
-    tokens' NAV means nothing for them; add the call only if the research should score real tokens."""
+    """shortcut: no NAV premium is scored. Our tokens are test tokens, so a premium over the real tokens' NAV means
+    nothing for them; the real tokens are only shown (real_tokens), never scored."""
     return {"status": "unavailable", "bps": None, "reason": "not used for test tokens"}
+
+
+# ---- the real Coinbase tokenized stocks (NVDAc, AAPLc), read only (D45). Shown beside our test tokens, never traded.
+TOKENIZED_API = "https://api.coinbase.com/v1/tokenized-stocks?page_size=500"
+_ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
+_real = {"at": 0.0, "data": {}}
+
+
+def parse_tokens(data: dict) -> dict[str, dict]:
+    """Public Tokenized Stocks API JSON -> {ticker: what the real token says}. Fields per Base docs (API-CONTRACT 6.3).
+    shortcut: first page only (page_size 500); add next_page_token paging if the list ever outgrows that."""
+    out = {}
+    for t in data.get("tokens", []):
+        sym = str(t.get("symbol", "")).upper()
+        ticker = sym[:-1] if sym.endswith("C") else sym  # NVDAc -> NVDA
+        if ticker in SEC_CIK and _ADDR.match(str(t.get("contract_address", ""))):
+            out[ticker] = {"status": "ok", "symbol": str(t["symbol"])[:12], "address": t["contract_address"],
+                           "multiplier": str(t.get("multiplier")), "navPrice": str(t.get("nav_price")),
+                           "navUpdatedAt": str(t.get("nav_price_updated_at")), "source": "api.coinbase.com/v1/tokenized-stocks"}
+    return out
+
+
+def real_tokens() -> dict[str, dict]:
+    """The real tokens by ticker, cached 10 min (a failure too, so a blocked network costs one 5 s wait). {} when the
+    API cannot be read: callers then record "unavailable", never an error."""
+    if time.time() - _real["at"] < 600:
+        return _real["data"]
+    data: dict = {}
+    try:
+        with urlrequest.urlopen(urlrequest.Request(TOKENIZED_API, headers=_UA), timeout=5) as r:
+            data = parse_tokens(json.loads(r.read(2_000_000)))
+    except Exception as e:  # noqa: BLE001
+        log.warning("tokenized stocks api unavailable: %s", type(e).__name__)
+    _real.update(at=time.time(), data=data)
+    return data
 
 
 # ---- news (D43). Only these fixed sources are read, never a link from a visitor. A headline is a hint, not a fact:
@@ -254,8 +290,10 @@ def news_nudge(news: list[dict], tags: list[str], split_pending: bool) -> tuple[
 
 
 def gather_signals(tickers: list[dict], mainnet_rpc: str) -> list[dict]:
+    real = real_tokens()
     return [{"ticker": t["ticker"], "token": t["token"], "feedMomentum": feed_momentum(mainnet_rpc, t["ticker"]),
              "navPremium": nav_premium(t["ticker"]),
+             "realToken": real.get(t["ticker"]) or {"status": "unavailable"},
              "corporateAction": t.get("corporateAction", {"pending": False, "effectiveAt": 0, "newUIMultiplier": str(10**18)}),
              "news": fetch_news(t["ticker"]) if t["ticker"] in SEC_CIK else []} for t in tickers]
 

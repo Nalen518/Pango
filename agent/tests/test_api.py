@@ -50,6 +50,12 @@ class FakeChain:
     def stock_by_token(self, token): return next((s for s in self.stocks.values() if s.token.lower() == token.lower()), None)
 
 
+@pytest.fixture(autouse=True)
+def no_real_token_api(monkeypatch):  # tests never call the public Tokenized Stocks API
+    from agent import research
+    monkeypatch.setattr(research, "real_tokens", lambda: {})
+
+
 def settings(**kw) -> Settings:
     base = dict(rpc_url="", chain_id_expected=None, agent_private_key=None, agent_address=None, operator_private_key=None,
                 owner_address=OWNER, admin_token="s3cret-admin", database_url="sqlite:///:memory:", gas_budget_daily=12_000_000,
