@@ -10,6 +10,7 @@ import { OwnerFlow, type OwnerFlowCopy } from "@/components/OwnerFlow";
 import { PangoCapsule } from "@/components/PangoCapsule";
 
 import { sampleOverview, type OverviewData, type OverviewState } from "./overviewData";
+import { TokenMark } from "@/components/TokenMark";
 export { overviewStates, type OverviewState } from "./overviewData";
 
 // Overview (Figma 82:668 Visitor, 85:943 Owner, 111:1289 allowance used up, 111:1642 permission expired).
@@ -135,7 +136,7 @@ function Confirm({ kind, closeHref, action }: { kind: ConfirmKind; closeHref: st
 }
 
 /** unlinked: live mode, but no account is known yet (no `owner` in /config), so this is the sample. */
-export function OverviewView({ role, state, confirm, data, unlinked, action, closeHref, paused, account }: {
+export function OverviewView({ role, state, confirm, data, unlinked, action, closeHref, paused, account, revoked }: {
   role: Role;
   state: OverviewState;
   confirm?: ConfirmKind;
@@ -146,11 +147,13 @@ export function OverviewView({ role, state, confirm, data, unlinked, action, clo
   paused?: boolean;
   /** Live owner: the smart wallet, shortened, for the banner and the owner chip. */
   account?: string;
+  /** Live owner: permissionSlots() finds no live permission for any token, so there is nothing to revoke. */
+  revoked?: boolean;
 }) {
   const owner = role === "owner";
   const d = data ?? sampleOverview(state);
   return (
-    <AppShell tab="overview" role={role} paused={paused} account={account} capsule={<PangoCapsule pose={d.pose} words={d.capsule} />}>
+    <AppShell tab="overview" role={role} paused={paused} account={account} revoked={revoked} capsule={<PangoCapsule pose={d.pose} words={d.capsule} />}>
       <div className="flex flex-col gap-(--space-12) px-[120px] pt-(--space-12) pb-[72px]">
         <header className="flex flex-col gap-(--space-2)">
           <h1 className="type-h1 text-text-primary">{owner ? "Your money never left your wallet." : "This account’s money never left its wallet."}</h1>
@@ -195,7 +198,10 @@ export function OverviewView({ role, state, confirm, data, unlinked, action, clo
             {d.holdings.map(([sym, name, ...rest]) => (
               <div key={sym} role="row" className="flex py-[14px] border-b border-border-default">
                 <div role="rowheader" className={`${widths[0]} flex flex-col gap-[2px]`}>
-                  <p className="type-body-strong text-text-primary">{sym}</p>
+                  <p className="flex gap-(--space-2) items-center type-body-strong text-text-primary">
+                    <TokenMark symbol={sym} />
+                    {sym}
+                  </p>
                   <p className="type-caption text-text-secondary">{name}</p>
                 </div>
                 {rest.map((v, i) => (
@@ -232,9 +238,18 @@ export function OverviewView({ role, state, confirm, data, unlinked, action, clo
                   Grant 0x7d21…a03f
                 </a>
               )}
-              <Link href="/overview?confirm=revoke" scroll={false} className={buttonLook("secondary")}>
-                Revoke
-              </Link>
+              {revoked ? (
+                <>
+                  <span className="type-body-strong text-text-primary">Pango can’t spend from this wallet.</span>
+                  <Link href="/setup" className="type-label text-proof-link underline">
+                    Grant again on Setup
+                  </Link>
+                </>
+              ) : (
+                <Link href="/overview?confirm=revoke" scroll={false} className={buttonLook("secondary")}>
+                  Revoke
+                </Link>
+              )}
             </p>
           ) : (
             <p className="flex gap-(--space-2) items-center">
@@ -282,7 +297,7 @@ export function OverviewView({ role, state, confirm, data, unlinked, action, clo
           </div>
         </section>
       </div>
-      {confirm && <Confirm kind={confirm} action={action} closeHref={closeHref ?? (state === "normal" ? "/overview?role=owner" : `/overview?state=${state}`)} />}
+      {confirm && !(confirm === "revoke" && revoked) && <Confirm kind={confirm} action={action} closeHref={closeHref ?? (state === "normal" ? "/overview?role=owner" : `/overview?state=${state}`)} />}
     </AppShell>
   );
 }

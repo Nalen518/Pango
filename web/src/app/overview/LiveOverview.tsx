@@ -1,4 +1,5 @@
 "use client";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Role } from "@/components/AppShell";
@@ -21,6 +22,9 @@ export function LiveOverview({ confirm, account }: { role?: Role; confirm?: Conf
   const [step, setStep] = useState<{ kind: ConfirmKind; busy?: string; failed?: string; hash?: string }>();
   const now = step?.kind === confirm ? step : undefined;
   const close = account ? `/overview?account=${account}` : "/overview";
+  // Owner only: is any permission live? None means nothing to revoke, so Overview offers Setup instead (no dialog).
+  const slots = useQuery({ queryKey: ["slots", shown], queryFn: () => permissionSlots(shown!), enabled: owner && !!shown, refetchInterval: 10_000 });
+  const revoked = owner && !!slots.data && slots.data.every((x) => !x.live.length);
 
   const run = async (kind: ConfirmKind) => {
     setStep({ kind, busy: "Waiting for MetaMask" });
@@ -35,7 +39,7 @@ export function LiveOverview({ confirm, account }: { role?: Role; confirm?: Conf
       if (kind === "revoke" && (await permissionSlots(shown!)).some((x) => x.live.length)) {
         throw new WalletError("failed", "The transaction is confirmed, but Base Sepolia still shows a live cap. Check Overview in a few seconds, and revoke again if it is still there.");
       }
-      await snap.refetch();
+      await Promise.all([snap.refetch(), slots.refetch()]);
       setStep(undefined);
       router.push(close, { scroll: false });
     } catch (e) {
@@ -63,6 +67,7 @@ export function LiveOverview({ confirm, account }: { role?: Role; confirm?: Conf
       unlinked={!s}
       paused={s?.paused}
       account={owner && shown ? `${shown.slice(0, 6)}…${shown.slice(-4)}` : undefined}
+      revoked={revoked}
       action={confirm && { run: () => void run(confirm), copy }}
     />
   );
