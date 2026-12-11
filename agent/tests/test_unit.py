@@ -287,7 +287,8 @@ REAL = {"tokens": [
 def test_real_tokens_parse_keeps_only_our_stocks_with_a_valid_address():
     out = research.parse_tokens(REAL)
     assert sorted(out) == ["AAPL", "NVDA"] and out["NVDA"]["address"] == "0x" + "ab" * 20 and out["NVDA"]["multiplier"] == "1.0"
-    assert research.parse_tokens({"tokens": [{"contract_address": "0x" + "ab" * 20, "symbol": "NVDAc"}]})["NVDA"]["navPrice"] == "None"
+    bare = research.parse_tokens({"tokens": [{"contract_address": "0x" + "ab" * 20, "symbol": "NVDAc", "nav_price": 0}]})["NVDA"]
+    assert bare["navPrice"] is None and bare["navUpdatedAt"] is None and bare["multiplier"] is None  # omitted or zero
     assert research.parse_tokens({}) == {}
 
 

@@ -175,9 +175,11 @@ def parse_tokens(data: dict) -> dict[str, dict]:
         sym = str(t.get("symbol", "")).upper()
         ticker = sym[:-1] if sym.endswith("C") else sym  # NVDAc -> NVDA
         if ticker in SEC_CIK and _ADDR.match(str(t.get("contract_address", ""))):
-            out[ticker] = {"status": "ok", "symbol": str(t["symbol"])[:12], "address": t["contract_address"],
-                           "multiplier": str(t.get("multiplier")), "navPrice": str(t.get("nav_price")),
-                           "navUpdatedAt": str(t.get("nav_price_updated_at")), "source": "api.coinbase.com/v1/tokenized-stocks"}
+            # The API leaves out empty and zero fields, and its docs say neither is a usable value: both become None.
+            val = {k: str(t[f]) if t.get(f) else None for k, f in
+                   (("multiplier", "multiplier"), ("navPrice", "nav_price"), ("navUpdatedAt", "nav_price_updated_at"))}
+            out[ticker] = {"status": "ok", "symbol": str(t["symbol"])[:12], "address": t["contract_address"], **val,
+                           "source": "api.coinbase.com/v1/tokenized-stocks"}
     return out
 
 
