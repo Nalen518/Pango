@@ -9,6 +9,7 @@ import { CloseOnEscape } from "@/components/motion/CloseOnEscape";
 import { OwnerFlow, type OwnerFlowCopy } from "@/components/OwnerFlow";
 import { PangoCapsule } from "@/components/PangoCapsule";
 
+import { RealNvda } from "./RealNvda";
 import { sampleOverview, type OverviewData, type OverviewState } from "./overviewData";
 import { TokenMark } from "@/components/TokenMark";
 export { overviewStates, type OverviewState } from "./overviewData";
@@ -266,35 +267,7 @@ export function OverviewView({ role, state, confirm, data, unlinked, action, clo
 
         <section className="flex gap-(--space-8) items-center pt-(--space-6) border-t border-border-default" aria-label="Real Base mainnet, read only">
           <Mascot pose="Peeking" size={170} />
-          <div className="flex-1 flex flex-col gap-[14px] items-start">
-            <div className="flex flex-col gap-[6px]">
-              <p className="type-label-mono text-brand-pango">ON REAL BASE MAINNET, READ ONLY</p>
-              <h2 className="type-h3 text-text-primary">The real NVDA price has stood still for 49 h.</h2>
-              <p className="type-label text-text-secondary w-[470px]">
-                Weekend: the market is closed, the reference price stops, tokenized stocks keep trading. We only read it, no wallet.
-              </p>
-            </div>
-            {/* Frozen ticker tape (Figma 108:587): drifts one price left every 24 s, the number never changes. */}
-            <div className="w-full px-[18px] py-(--space-3) bg-bg-surface border border-border-default rounded-[4px] shadow-card overflow-clip">
-              <div className="flex items-center w-max m-tape">
-                {Array.from({ length: 6 }, (_, i) => (
-                  <p key={i} aria-hidden={i > 0} className={`mr-[18px] type-num whitespace-nowrap ${i === 0 ? "text-text-primary" : "text-text-secondary"}`}>
-                    NVDA 186.30
-                  </p>
-                ))}
-              </div>
-            </div>
-            <div className="h-[44.578px] w-[204.501px] flex items-center justify-center">
-              <p className="rotate-3 type-label-mono text-text-primary px-(--space-3) py-[6px] border-2 border-dashed border-border-strong rounded-sm whitespace-nowrap">
-                LAST UPDATE 49 H AGO
-              </p>
-            </div>
-            <a href="#" className="flex gap-[6px] items-center type-label text-proof-link underline">
-              <Mark kind="proof" size={14} />
-              Real Coinbase NVDA feed on basescan.org
-            </a>
-            <p className="type-label text-text-secondary">The price shown is sample data until the live read is connected.</p>
-          </div>
+          <RealNvda />
         </section>
       </div>
       {confirm && !(confirm === "revoke" && revoked) && <Confirm kind={confirm} action={action} closeHref={closeHref ?? (state === "normal" ? "/overview?role=owner" : `/overview?state=${state}`)} />}
