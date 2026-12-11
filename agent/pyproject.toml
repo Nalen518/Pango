@@ -3,9 +3,7 @@ name = "agent"
 version = "0.1.0"
 description = "Pango agent service: research, targets, rebalancing, executor"
 readme = "README.md"
-authors = [
-    { name = "Nalen518", email = "nalen.r.sadewa@gmail.com" }
-]
+authors = [{ name = "Nalen518" }]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.163.1",
