@@ -47,7 +47,6 @@ export function LandingTry() {
   const [paused, setPaused] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [cycle, setCycle] = useState(0);
-  const elapsed = useRef(0);
 
   const anim = motionOk === true && !stopped;
   // Autoplay advances one trick per cycle; reduced motion steps with the arrows.
@@ -58,6 +57,9 @@ export function LandingTry() {
   // The real tally and ticker from GET /stats (D20). With real numbers the demo stops ticking them: only the agent counts.
   const { data: stats } = useQuery({ queryKey: ["stats"], queryFn: api.stats, refetchInterval: 4000 });
   const playing = anim && visible && !hover && !paused;
+  // The stage animates only while playing. Paused (hover, Pause, off screen) shows the finished trick, never a frame
+  // frozen half way (Dec 11: an early hover left the stage empty); playing again replays the trick from its start.
+  const live = playing;
 
   useEffect(() => {
     const q = matchMedia("(prefers-reduced-motion: no-preference)");
@@ -72,25 +74,17 @@ export function LandingTry() {
     };
   }, []);
 
-  // One timer per trick that pauses with the CSS: remaining time carries over a pause.
+  // One timer per trick. A pause restarts the trick, so the timer starts over with it.
   useEffect(() => {
     if (!playing) return;
-    const started = performance.now();
-    const id = setTimeout(() => {
-      elapsed.current = -1;
-      setCycle((c) => c + 1);
-    }, TRICK_MS - elapsed.current);
-    return () => {
-      clearTimeout(id);
-      elapsed.current = elapsed.current < 0 ? 0 : elapsed.current + performance.now() - started;
-    };
+    const id = setTimeout(() => setCycle((c) => c + 1), TRICK_MS);
+    return () => clearTimeout(id);
   }, [playing, cycle]);
 
   // A ticket click jumps the stage to that trick (SCREENS "Six trick tickets") and plays it: the click is a request to
   // watch it, so it lifts the hover and Pause holds. Still stage (reduced motion, Your turn): it shows that frame.
   const jump = (i: number) => {
     if (!anim) return setStep(i);
-    elapsed.current = -1;
     setCycle((c) => c + ((i - at6(c) + tricks.length) % tricks.length));
     setHover(false);
     setPaused(false);
@@ -108,7 +102,6 @@ export function LandingTry() {
       id="try"
       className="flex flex-col gap-(--space-8) page-gutter pt-[96px] pb-[96px]"
       aria-label="Try it"
-      data-paused={anim && !playing ? "" : undefined}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       onFocus={() => setHover(true)}
@@ -133,7 +126,7 @@ export function LandingTry() {
               <dt className="type-label text-text-secondary">{l}</dt>
               <dd className={`type-num-lg ${tone}`}>
                 {/* Every trick is blocked, so tried and blocked tick together and nothing is lost. */}
-                {anim && !stats && typeof n === "number" && n ? <TickUp from={n} value={n + 1} delay={4700} /> : n}
+                {live && !stats && typeof n === "number" && n ? <TickUp from={n} value={n + 1} delay={4700} /> : n}
               </dd>
             </div>
           ))}
@@ -143,7 +136,7 @@ export function LandingTry() {
       <LiveTicker
         key={`ticker${cycle}`}
         items={stats ? stats.recent.map((t) => ({ title: t.label, when: `${t.status === "blocked" ? "Blocked" : "Passed"} · ${ago(t.createdAt)}` })) : ticker}
-        arriving={anim && !stats ? { title: trick.title, when: "Blocked · just now" } : undefined}
+        arriving={live && !stats ? { title: trick.title, when: "Blocked · just now" } : undefined}
         delay={4800}
       />
 
@@ -154,26 +147,26 @@ export function LandingTry() {
             forceFocus={!stopped}
             autoFocus={stopped}
             defaultValue={stopped ? "" : trick.typed}
-            typing={anim ? typed : undefined}
+            typing={live ? typed : undefined}
             helper={stopped ? undefined : `Pango is typing trick ${index + 1} of 6 for you.`}
             focusHelper={stopped ? undefined : `Pango is typing trick ${index + 1} of 6 for you.`}
           />
-          <p {...at(anim, "m-in", { d: 2100, f: 250, t: 400, y: 8 })} className={`flex gap-(--space-2) items-center ${anim ? "m-in" : ""}`}>
+          <p {...at(live, "m-in", { d: 2100, f: 250, t: 400, y: 8 })} className={`flex gap-(--space-2) items-center ${live ? "m-in" : ""}`}>
             <Mark kind="pango" size={26} />
             <span className="type-body-strong text-text-primary">Pango</span>
           </p>
           <div
-            style={anim ? m({ d: 2100, f: 250, t: 400, y: 8 }) : undefined}
-            className={`flex flex-col gap-(--space-3) px-[20px] py-[18px] bg-bg-surface drop-shadow-card inset-shadow-highlight rounded-[20px] rounded-tl-[4px] ${anim ? "m-in" : ""}`}
+            style={live ? m({ d: 2100, f: 250, t: 400, y: 8 }) : undefined}
+            className={`flex flex-col gap-(--space-3) px-[20px] py-[18px] bg-bg-surface drop-shadow-card inset-shadow-highlight rounded-[20px] rounded-tl-[4px] ${live ? "m-in" : ""}`}
           >
-            <p style={anim ? m({ d: 2200, f: 250, t: 400, y: 8 }) : undefined} className={`type-body-lg text-text-primary ${anim ? "m-in" : ""}`}>
+            <p style={live ? m({ d: 2200, f: 250, t: 400, y: 8 }) : undefined} className={`type-body-lg text-text-primary ${live ? "m-in" : ""}`}>
               {trick.reply[0]}
             </p>
-            <p style={anim ? m({ d: 4800, f: 250, t: 400, y: 8 }) : undefined} className={`type-body-lg text-text-primary ${anim ? "m-in" : ""}`}>
+            <p style={live ? m({ d: 4800, f: 250, t: 400, y: 8 }) : undefined} className={`type-body-lg text-text-primary ${live ? "m-in" : ""}`}>
               {trick.reply[1]}
             </p>
           </div>
-          <p style={anim ? m({ d: 5000, f: 250, t: 400, y: 8 }) : undefined} className={`flex gap-(--space-2) items-center type-h3 text-text-primary ${anim ? "m-in" : ""}`}>
+          <p style={live ? m({ d: 5000, f: 250, t: 400, y: 8 }) : undefined} className={`flex gap-(--space-2) items-center type-h3 text-text-primary ${live ? "m-in" : ""}`}>
             <Mark kind="blocked" size={24} />
             I was fooled. The guard was not.
           </p>
@@ -181,7 +174,7 @@ export function LandingTry() {
             <span className="flex gap-[6px] items-center" aria-hidden>
               {tricks.map((t, i) =>
                 i === index ? (
-                  <span key={t.id} className={`h-[8px] w-[22px] rounded-[4px] bg-brand-pango ${anim ? "m-dot" : ""}`} />
+                  <span key={t.id} className={`h-[8px] w-[22px] rounded-[4px] bg-brand-pango ${live ? "m-dot" : ""}`} />
                 ) : (
                   <span key={t.id} className="size-[8px] rounded-[4px] bg-border-default" />
                 ),
@@ -212,7 +205,7 @@ export function LandingTry() {
             {tricks.map((t, i) => {
               const playing = i === index;
               // Ticket tear: the playing ticket tilts in, the one before it settles back (MOTION.md).
-              const settling = anim && cycle > 0 && i === at6(cycle - 1);
+              const settling = live && cycle > 0 && i === at6(cycle - 1);
               return (
                 <button
                   key={t.id}
@@ -222,7 +215,7 @@ export function LandingTry() {
                   onClick={() => jump(i)}
                   className={`block text-left cursor-pointer rounded-sm ${playing ? "h-[105.448px] w-[201.94px] flex items-center justify-center" : ""}`}
                 >
-                  <div className={playing ? `rotate-[4deg] ${anim ? "m-tilt" : ""}` : settling ? "m-settle" : ""}>
+                  <div className={playing ? `rotate-[4deg] ${live ? "m-tilt" : ""}` : settling ? "m-settle" : ""}>
                     <TrickTicket number={t.number} group={t.group} groupMark={t.groupMark} title={t.title} playing={playing} />
                   </div>
                 </button>
@@ -232,7 +225,7 @@ export function LandingTry() {
         </div>
         <div className="h-[920.9px] w-[391.5px] flex items-center justify-center">
           <div className="rotate-2">
-            <Receipt data={trick.receipt} print={anim ? "stage" : undefined} />
+            <Receipt data={trick.receipt} print={live ? "stage" : undefined} />
           </div>
         </div>
       </div>
