@@ -27,3 +27,12 @@ agent/pango.db
 contracts/broadcast/*/84532/dry-run/
 contracts/broadcast/*/84532/run-[0-9]*.json
 contracts/broadcast/Seed.s.sol/
+
+# Private notes: kept locally, never published
+/docs/
+/spikes/
+/.claude/
+/CLAUDE.md
+/web/AGENTS.md
+/web/README.md
+/contracts/README.md
