@@ -28,7 +28,6 @@ Pango has three parts. The owner's money stays in their own Coinbase Smart Walle
 | **Try to trick Pango, no wallet** | [suppango.xyz/console](https://suppango.xyz/console) |
 | **Plug your own agent into the guard** | [suppango.xyz/integrate](https://suppango.xyz/integrate) |
 | **PangoGuard on Basescan** | [`0x5DE0…1741`](https://sepolia.basescan.org/address/0x5DE09b94f30138D6596904a5833b2Ad416121741) |
-| **Three-minute demo video** | Coming soon |
 
 ## Screenshots
 
