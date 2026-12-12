@@ -30,6 +30,18 @@ Pango has three parts. The owner's money stays in their own Coinbase Smart Walle
 | **PangoGuard on Basescan** | [`0x5DE0…1741`](https://sepolia.basescan.org/address/0x5DE09b94f30138D6596904a5833b2Ad416121741) |
 | **Three-minute demo video** | Coming soon |
 
+## Screenshots
+
+From the live app at [suppango.xyz](https://suppango.xyz), taken on 12 Dec 2026:
+
+| Landing: a stock agent that can't be talked into overpaying | Console: try to trick Pango, no wallet needed |
+| :--- | :--- |
+| ![The landing page](assets/screenshots/landing.png) | ![The console with the trick menu and the demo wallet](assets/screenshots/console.png) |
+| **Receipt: the guard refuses a fake split** | **Overview: the money never leaves the wallet** |
+| ![A receipt for a refused trade, rule AboveFairValue](assets/screenshots/receipt.png) | ![The Overview page](assets/screenshots/overview.png) |
+| **Research: targets with sources, and a hash that matches onchain** | **Portfolio: each weight against its target** |
+| ![The Research page](assets/screenshots/research.png) | ![The Portfolio page](assets/screenshots/portfolio.png) |
+
 ## Built during the hackathon
 
 Pango is new work. It is not built on an existing product or codebase. The repository started on 16 Nov 2026 with an empty initial commit, and the contract, agent, web app and tests here were written during the event. The [commit history](https://github.com/Nalen518/Pango/commits/Development) shows when each part was added.
@@ -82,6 +94,22 @@ Pango is new work. It is not built on an existing product or codebase. The repos
 | Letting a model read untrusted text without letting it decide | [`agent/src/agent/llm.py`](agent/src/agent/llm.py) |
 | Research the chain can verify | [`agent/src/agent/research.py`](agent/src/agent/research.py) (`report_hash`) and `setTargets` in the guard |
 
+## Proof on testnet
+
+All amounts are test tUSDC with no value. Counts read from the PangoGuard contract on 12 Dec 2026 ([Basescan](https://sepolia.basescan.org/address/0x5DE09b94f30138D6596904a5833b2Ad416121741), [Blockscout](https://base-sepolia.blockscout.com/address/0x5DE09b94f30138D6596904a5833b2Ad416121741)):
+
+| What | Count |
+| :--- | :--- |
+| Transactions sent to PangoGuard | 17 (9 succeeded, 8 refused onchain) |
+| Trades executed | 6, 225.41 tUSDC in total |
+| Unsafe trades the guard refused onchain | 7 buys, with 0 tUSDC lost |
+| Research reports whose hash was set onchain | 3 |
+| Activity | 3 days (2, 8 and 11 Dec), all from our one demo account |
+
+A refused trade is sent on purpose (proof mode), so every refusal is a real transaction with its error name on Basescan. On 11 Dec the hosted agent bought $5 of tNVDA, and a fake "10 for 1 split" with a pool price 4% too high was refused with `AboveFairValue`; both have public receipts in the app. The attack suite (`agent/scripts/attack_suite.py`) refuses 31 of 31 attacks on a local chain, and 35 of 35 with the model on.
+
+These are the numbers of one team's demo account. There are no outside users yet.
+
 ## How it works
 
 ```
@@ -117,6 +145,30 @@ Pango is new work. It is not built on an existing product or codebase. The repos
 3. **Targets.** The report is hashed and `setTargets` stores the weights and the hash onchain. The report is served so anyone can hash it again and compare.
 4. **Trades.** When a stock drifts from its target, or a visitor sends a message, the agent proposes a trade, previews it for free, then sends it. The guard pulls the input through the spend permission, checks fair price, caps, feeds, corporate actions and target overshoot, and returns the output in the same transaction.
 5. **Receipts.** Every attempt is stored with its steps and transaction. A refusal is decoded into a reason a person can read, and the web app shows it as a receipt.
+
+## What uses Base
+
+| Piece | How it is used | Status |
+| :--- | :--- | :--- |
+| Base Sepolia (84532) | PangoGuard, the test tokens, price feeds and router | Live |
+| B20 tokens | tNVDA and tAAPL are B20 assets (Base's tokenized stock standard) made with the B20 factory. The guard counts real shares through their multiplier and blocks trades around a split | Live, test tokens |
+| Coinbase spend permissions | The capped, revocable permission PangoGuard pulls each trade's input through | Live |
+| Coinbase Smart Wallet | The owner's wallet, controlled by MetaMask | Live |
+| Base mainnet price feeds | The real NVDA and AAPL feeds, read only: the test prices follow them, research uses their trend and Overview shows the live price | Live, read only |
+| Coinbase Tokenized Stocks API | The real NVDAc and AAPLc, read only, shown beside the research | Live, read only |
+| Base Account | New Base Accounts can't send on Base Sepolia yet, so the demo owner is a Smart Wallet controlled by MetaMask | Not used |
+| Builder Codes | No code is registered | Not used |
+| Base mainnet transactions | None. Mainnet is only ever read | Never |
+
+### The model
+
+| | |
+| :--- | :--- |
+| **Which** | `openai/gpt-5.6-luna`, through OpenRouter |
+| **What it does** | Reads a message the rules can't and sorts it into trade, not a trade or off topic, with the stock, side and amount. It also tags each research headline up, down or neutral |
+| **What it never does** | Decide safety, write anything a visitor reads (every reply and reason is written in code), or see an address or key |
+| **Its limits** | A strict answer format; a target moves at most 3 points from news, inside the owner's bounds; 2,000 calls a day |
+| **If it fails** | The rule-based parser answers. A timeout or a bad answer counts as no answer |
 
 ## Where it is in the code
 
